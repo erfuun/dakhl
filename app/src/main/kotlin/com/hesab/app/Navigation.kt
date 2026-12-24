@@ -27,6 +27,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.hesab.app.ui.HesabViewModel
+import com.hesab.app.ui.analytics.AnalyticsScreen
 import com.hesab.app.ui.categories.CategoriesScreen
 import com.hesab.app.ui.home.HomeScreen
 import com.hesab.app.ui.theme.AppleTheme
@@ -37,6 +38,7 @@ fun MainNavigation() {
   val app = context.applicationContext as HesabApplication
   val viewModel: HesabViewModel = viewModel(factory = HesabViewModel.factory(app.repository))
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+  val analytics by viewModel.analytics.collectAsStateWithLifecycle()
   val backStack = rememberNavBackStack(HomeRoute)
 
   Crossfade(targetState = uiState.isLoading, label = "app_loading_transition") { loading ->
@@ -55,6 +57,7 @@ fun MainNavigation() {
                 onNextMonth = viewModel::nextMonth,
                 onToggleCurrency = viewModel::toggleCurrencyUnit,
                 onOpenCategories = { backStack.add(CategoriesRoute) },
+                onOpenAnalytics = { backStack.add(AnalyticsRoute) },
                 onSaveTransaction = viewModel::saveTransaction,
                 onDeleteTransaction = viewModel::deleteTransaction,
                 onShowMessage = viewModel::showSnackbar,
@@ -70,6 +73,16 @@ fun MainNavigation() {
                 onUpdateCategory = viewModel::updateCategory,
                 onDeleteCategory = viewModel::deleteCategory,
                 onSnackbarShown = viewModel::clearSnackbar,
+              )
+            }
+            entry<AnalyticsRoute> {
+              AnalyticsScreen(
+                analytics = analytics,
+                currencyUnit = uiState.currencyUnit,
+                onBack = { backStack.removeLastOrNull() },
+                onPreviousMonth = viewModel::previousMonth,
+                onNextMonth = viewModel::nextMonth,
+                onToggleCurrency = viewModel::toggleCurrencyUnit,
               )
             }
           },

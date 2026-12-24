@@ -1,5 +1,6 @@
 package com.hesab.app.ui
 
+import com.hesab.app.analytics.ForecastConfidence
 import com.hesab.app.data.DeleteCategoryResult
 import com.hesab.app.data.HesabRepository
 import com.hesab.app.data.local.CategoryEntity
@@ -9,6 +10,7 @@ import com.hesab.app.data.local.TransactionWithCategory
 import com.hesab.app.data.model.TransactionType
 import com.hesab.app.util.CurrencyUnit
 import com.hesab.app.util.JalaliCalendar
+import com.hesab.app.util.JalaliDate
 import com.hesab.app.util.JalaliYearMonth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -157,6 +159,46 @@ class HesabViewModelTest {
       )
 
       collectJob.cancel()
+    }
+
+  @Test
+  fun exposesMonthlyAnalyticsAndNextMonthForecast() =
+    runTest(testDispatcher) {
+      val repo = FakeHesabRepository()
+      val month = JalaliYearMonth(1405, 10)
+      val vm =
+        HesabViewModel(
+          repository = repo,
+          initialMonth = month,
+          todayProvider = { JalaliDate(1405, 10, 15) },
+        )
+
+      val uiJob = launch { vm.uiState.collect {} }
+      val analyticsJob = launch { vm.analytics.collect {} }
+      advanceUntilIdle()
+
+      val categories = vm.uiState.value.categories
+      val food = categories.first { it.type == TransactionType.EXPENSE }
+      val salary = categories.first { it.type == TransactionType.INCOME }
+      val prevDay = JalaliCalendar.toGregorian(1405, 9, 10).toEpochDay()
+      val currDay = JalaliCalendar.toGregorian(1405, 10, 10).toEpochDay()
+
+      assertTrue(vm.saveTransaction(0L, "1000000", TransactionType.INCOME, salary.id, "", prevDay))
+      assertTrue(vm.saveTransaction(0L, "400000", TransactionType.EXPENSE, food.id, "", prevDay))
+      assertTrue(vm.saveTransaction(0L, "1200000", TransactionType.INCOME, salary.id, "", currDay))
+      assertTrue(vm.saveTransaction(0L, "300000", TransactionType.EXPENSE, food.id, "", currDay))
+      advanceUntilIdle()
+
+      val analytics = vm.analytics.value
+      assertEquals(12_000_000L, analytics.incomeRial)
+      assertEquals(3_000_000L, analytics.expenseRial)
+      assertEquals(6_000_000L, analytics.projectedMonthEndExpenseRial)
+      assertEquals(ForecastConfidence.MEDIUM, analytics.nextMonthForecast.confidence)
+      assertEquals(JalaliYearMonth(1405, 11), analytics.nextMonthForecast.targetMonth)
+      assertTrue(analytics.nextMonthForecast.predictedExpenseRial > 0L)
+
+      analyticsJob.cancel()
+      uiJob.cancel()
     }
 }
 
