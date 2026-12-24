@@ -67,6 +67,7 @@ fun MainNavigation() {
                 snackbarMessage = uiState.snackbarMessage,
                 onBack = { backStack.removeLastOrNull() },
                 onAddCategory = viewModel::addCategory,
+                onUpdateCategory = viewModel::updateCategory,
                 onDeleteCategory = viewModel::deleteCategory,
                 onSnackbarShown = viewModel::clearSnackbar,
               )
