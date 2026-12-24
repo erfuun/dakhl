@@ -58,6 +58,7 @@ val AVAILABLE_CATEGORY_COLORS: List<Long> =
     0xFF007AFFL, // iOS Blue
     0xFFFF2D55L, // iOS Pink
     0xFF30B0C7L, // iOS Teal
+    0xFF32ADE6L, // iOS Cyan
     0xFFFF3B30L, // iOS Red
     0xFFAF52DEL, // iOS Purple
     0xFF34C759L, // iOS Green

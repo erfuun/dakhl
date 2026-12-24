@@ -23,6 +23,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -98,6 +99,62 @@ class HesabViewModelTest {
 
       assertTrue(vm.uiState.value.categories.any { it.id == customCategory.id })
       assertEquals("این دسته‌بندی تراکنش دارد و قابل حذف نیست.", vm.uiState.value.snackbarMessage)
+
+      collectJob.cancel()
+    }
+
+  @Test
+  fun editsDefaultAndCustomCategories() =
+    runTest(testDispatcher) {
+      val repo = FakeHesabRepository()
+      val vm = HesabViewModel(repo, initialMonth = JalaliYearMonth(1405, 10))
+
+      val collectJob = launch { vm.uiState.collect {} }
+      advanceUntilIdle()
+
+      val defaultCat = vm.uiState.value.categories.first { it.isDefault }
+      assertFalse(vm.updateCategory(defaultCat, "   ", "coffee", 0xFF007AFFL))
+      assertTrue(vm.updateCategory(defaultCat, "  ناهار و شام  ", "coffee", 0xFF34C759L))
+      advanceUntilIdle()
+
+      val updated = vm.uiState.value.categories.first { it.id == defaultCat.id }
+      assertEquals("ناهار و شام", updated.name)
+      assertEquals("coffee", updated.iconKey)
+      assertEquals(0xFF34C759L, updated.colorHex)
+      assertEquals("دسته‌بندی «ناهار و شام» ویرایش شد.", vm.uiState.value.snackbarMessage)
+
+      collectJob.cancel()
+    }
+
+  @Test
+  fun deletesDefaultCategoryAndBlocksDeletingLastCategoryOfType() =
+    runTest(testDispatcher) {
+      val repo = FakeHesabRepository()
+      val vm = HesabViewModel(repo, initialMonth = JalaliYearMonth(1405, 10))
+
+      val collectJob = launch { vm.uiState.collect {} }
+      advanceUntilIdle()
+
+      val incomeCategories = vm.uiState.value.categories.filter { it.type == TransactionType.INCOME }
+      assertTrue(incomeCategories.size >= 2)
+
+      // Delete all income categories except the last one (all are default starter categories)
+      for (category in incomeCategories.dropLast(1)) {
+        vm.deleteCategory(category)
+        advanceUntilIdle()
+        assertFalse(vm.uiState.value.categories.any { it.id == category.id })
+      }
+
+      // Attempting to delete the last remaining income category is blocked
+      val lastIncome = incomeCategories.last()
+      vm.deleteCategory(lastIncome)
+      advanceUntilIdle()
+
+      assertTrue(vm.uiState.value.categories.any { it.id == lastIncome.id })
+      assertEquals(
+        "حداقل یک دسته‌بندی برای هر نوع تراکنش باید وجود داشته باشد.",
+        vm.uiState.value.snackbarMessage,
+      )
 
       collectJob.cancel()
     }
@@ -180,9 +237,19 @@ private class FakeHesabRepository : HesabRepository {
     return id
   }
 
+  override suspend fun updateCategory(category: CategoryEntity) {
+    categories.value =
+      categories.value.map {
+        if (it.id == category.id) category.copy(name = category.name.trim()) else it
+      }
+  }
+
   override suspend fun deleteCategory(category: CategoryEntity): DeleteCategoryResult {
     if (transactions.value.any { it.categoryId == category.id }) {
       return DeleteCategoryResult.HasTransactions
+    }
+    if (categories.value.count { it.type == category.type } <= 1) {
+      return DeleteCategoryResult.LastCategoryOfType
     }
     categories.value = categories.value.filterNot { it.id == category.id }
     return DeleteCategoryResult.Deleted

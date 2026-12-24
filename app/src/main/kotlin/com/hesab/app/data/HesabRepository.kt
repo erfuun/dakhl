@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.Flow
 sealed interface DeleteCategoryResult {
   data object Deleted : DeleteCategoryResult
   data object HasTransactions : DeleteCategoryResult
+  data object LastCategoryOfType : DeleteCategoryResult
 }
 
 interface HesabRepository {
@@ -37,15 +38,15 @@ interface HesabRepository {
     colorHex: Long,
   ): Long
 
+  suspend fun updateCategory(category: CategoryEntity)
+
   suspend fun deleteCategory(category: CategoryEntity): DeleteCategoryResult
 }
 
 class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
   override suspend fun ensureDefaultCategories() {
-    val existingNames = dao.getAllCategoryNames().toSet()
-    val missing = DefaultCategories.items.filterNot { it.name in existingNames }
-    if (missing.isNotEmpty()) {
-      dao.insertCategories(missing)
+    if (dao.categoryCount() == 0) {
+      dao.insertCategories(DefaultCategories.items)
     }
   }
 
@@ -106,9 +107,15 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
       )
     )
 
+  override suspend fun updateCategory(category: CategoryEntity) {
+    dao.updateCategory(category.copy(name = category.name.trim()))
+  }
+
   override suspend fun deleteCategory(category: CategoryEntity): DeleteCategoryResult {
     val count = dao.countTransactionsForCategory(category.id)
     if (count > 0) return DeleteCategoryResult.HasTransactions
+    val sameTypeCategories = dao.getCategoriesByType(category.type)
+    if (sameTypeCategories.size <= 1) return DeleteCategoryResult.LastCategoryOfType
     dao.deleteCategory(category)
     return DeleteCategoryResult.Deleted
   }

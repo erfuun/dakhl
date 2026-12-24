@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,6 +67,7 @@ fun CategoriesScreen(
   snackbarMessage: String?,
   onBack: () -> Unit,
   onAddCategory: (String, TransactionType, String, Long) -> Boolean,
+  onUpdateCategory: (CategoryEntity, String, String, Long) -> Boolean,
   onDeleteCategory: (CategoryEntity) -> Unit,
   onSnackbarShown: () -> Unit,
 ) {
@@ -73,6 +75,8 @@ fun CategoriesScreen(
   val colors = AppleTheme.colors
   var selectedType by remember { mutableStateOf(TransactionType.EXPENSE) }
   var showAddDialog by remember { mutableStateOf(false) }
+  var editingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
+  var deletingCategory by remember { mutableStateOf<CategoryEntity?>(null) }
 
   LaunchedEffect(snackbarMessage) {
     if (snackbarMessage != null) {
@@ -154,7 +158,10 @@ fun CategoriesScreen(
             filtered.forEachIndexed { index, category ->
               val tint = Color(category.colorHex)
               Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .clickable { editingCategory = category }
+                    .padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
                 Box(
@@ -178,14 +185,21 @@ fun CategoriesScreen(
                   color = colors.label,
                   modifier = Modifier.weight(1f),
                 )
-                if (!category.isDefault) {
-                  IconButton(onClick = { onDeleteCategory(category) }) {
-                    Icon(
-                      imageVector = Icons.Rounded.DeleteOutline,
-                      contentDescription = "حذف دسته‌بندی",
-                      tint = colors.systemRed,
-                    )
-                  }
+                IconButton(onClick = { editingCategory = category }) {
+                  Icon(
+                    imageVector = Icons.Rounded.Edit,
+                    contentDescription = "ویرایش دسته‌بندی",
+                    tint = colors.systemBlue,
+                    modifier = Modifier.size(20.dp),
+                  )
+                }
+                IconButton(onClick = { deletingCategory = category }) {
+                  Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = "حذف دسته‌بندی",
+                    tint = colors.systemRed,
+                    modifier = Modifier.size(20.dp),
+                  )
                 }
               }
               if (index < filtered.lastIndex) {
@@ -199,8 +213,9 @@ fun CategoriesScreen(
   }
 
   if (showAddDialog) {
-    AddCategoryDialog(
+    CategoryEditorDialog(
       type = selectedType,
+      initial = null,
       onDismiss = { showAddDialog = false },
       onConfirm = { name, iconKey, colorHex ->
         if (onAddCategory(name, selectedType, iconKey, colorHex)) {
@@ -209,19 +224,77 @@ fun CategoriesScreen(
       },
     )
   }
+
+  val categoryToEdit = editingCategory
+  if (categoryToEdit != null) {
+    CategoryEditorDialog(
+      type = categoryToEdit.type,
+      initial = categoryToEdit,
+      onDismiss = { editingCategory = null },
+      onConfirm = { name, iconKey, colorHex ->
+        if (onUpdateCategory(categoryToEdit, name, iconKey, colorHex)) {
+          editingCategory = null
+        }
+      },
+    )
+  }
+
+  val categoryToDelete = deletingCategory
+  if (categoryToDelete != null) {
+    AlertDialog(
+      onDismissRequest = { deletingCategory = null },
+      containerColor = colors.elevatedBackground,
+      shape = RoundedCornerShape(18.dp),
+      title = {
+        Text(
+          text = "حذف دسته‌بندی",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+          color = colors.label,
+        )
+      },
+      text = {
+        Text(
+          text = "آیا از حذف دسته‌بندی «${categoryToDelete.name}» مطمئن هستید؟",
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.secondaryLabel,
+        )
+      },
+      confirmButton = {
+        TextButton(
+          onClick = {
+            onDeleteCategory(categoryToDelete)
+            deletingCategory = null
+          }
+        ) {
+          Text("حذف", color = colors.systemRed, fontWeight = FontWeight.SemiBold)
+        }
+      },
+      dismissButton = {
+        TextButton(onClick = { deletingCategory = null }) {
+          Text("انصراف", color = colors.secondaryLabel)
+        }
+      },
+    )
+  }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AddCategoryDialog(
+private fun CategoryEditorDialog(
   type: TransactionType,
+  initial: CategoryEntity?,
   onDismiss: () -> Unit,
   onConfirm: (String, String, Long) -> Unit,
 ) {
   val colors = AppleTheme.colors
-  var name by remember { mutableStateOf("") }
-  var selectedIcon by remember { mutableStateOf(AVAILABLE_CATEGORY_ICONS.first().key) }
-  var selectedColor by remember { mutableLongStateOf(AVAILABLE_CATEGORY_COLORS.first()) }
+  var name by remember(initial) { mutableStateOf(initial?.name ?: "") }
+  var selectedIcon by remember(initial) {
+    mutableStateOf(initial?.iconKey ?: AVAILABLE_CATEGORY_ICONS.first().key)
+  }
+  var selectedColor by remember(initial) {
+    mutableLongStateOf(initial?.colorHex ?: AVAILABLE_CATEGORY_COLORS.first())
+  }
   var showError by remember { mutableStateOf(false) }
 
   AlertDialog(
@@ -230,7 +303,7 @@ private fun AddCategoryDialog(
     shape = RoundedCornerShape(18.dp),
     title = {
       Text(
-        text = "دسته‌بندی جدید (${type.persianLabel})",
+        text = if (initial == null) "دسته‌بندی جدید (${type.persianLabel})" else "ویرایش دسته‌بندی",
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
         color = colors.label,
@@ -341,7 +414,11 @@ private fun AddCategoryDialog(
           }
         }
       ) {
-        Text("افزودن", color = colors.systemBlue, fontWeight = FontWeight.SemiBold)
+        Text(
+          text = if (initial == null) "افزودن" else "ذخیره",
+          color = colors.systemBlue,
+          fontWeight = FontWeight.SemiBold,
+        )
       }
     },
     dismissButton = {

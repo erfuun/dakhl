@@ -169,6 +169,23 @@ class HesabViewModel(
     return true
   }
 
+  fun updateCategory(
+    category: CategoryEntity,
+    name: String,
+    iconKey: String,
+    colorHex: Long,
+  ): Boolean {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return false
+    viewModelScope.launch {
+      repository.updateCategory(
+        category.copy(name = trimmed, iconKey = iconKey, colorHex = colorHex)
+      )
+      snackbarMessage.value = "دسته‌بندی «$trimmed» ویرایش شد."
+    }
+    return true
+  }
+
   fun deleteCategory(category: CategoryEntity) {
     viewModelScope.launch {
       when (repository.deleteCategory(category)) {
@@ -177,6 +194,9 @@ class HesabViewModel(
         }
         DeleteCategoryResult.HasTransactions -> {
           snackbarMessage.value = "این دسته‌بندی تراکنش دارد و قابل حذف نیست."
+        }
+        DeleteCategoryResult.LastCategoryOfType -> {
+          snackbarMessage.value = "حداقل یک دسته‌بندی برای هر نوع تراکنش باید وجود داشته باشد."
         }
       }
     }

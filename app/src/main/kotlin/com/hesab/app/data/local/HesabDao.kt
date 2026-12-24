@@ -43,9 +43,6 @@ interface HesabDao {
   @Query("SELECT * FROM categories WHERE type = :type ORDER BY isDefault DESC, id ASC")
   suspend fun getCategoriesByType(type: TransactionType): List<CategoryEntity>
 
-  @Query("SELECT name FROM categories")
-  suspend fun getAllCategoryNames(): List<String>
-
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertTransaction(transaction: TransactionEntity): Long
 
@@ -57,6 +54,9 @@ interface HesabDao {
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertCategory(category: CategoryEntity): Long
+
+  @Update
+  suspend fun updateCategory(category: CategoryEntity)
 
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   suspend fun insertCategories(categories: List<CategoryEntity>)
