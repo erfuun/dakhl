@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
@@ -79,6 +80,7 @@ fun HomeScreen(
   onNextMonth: () -> Unit,
   onToggleCurrency: () -> Unit,
   onOpenCategories: () -> Unit,
+  onOpenAnalytics: () -> Unit,
   onSaveTransaction: (Long, String, TransactionType, Long, String, Long) -> Boolean,
   onDeleteTransaction: (TransactionEntity) -> Unit,
   onShowMessage: (String) -> Unit,
@@ -128,6 +130,7 @@ fun HomeScreen(
             isAutoTrackActive = isAutoTrackActive,
             onToggleCurrency = onToggleCurrency,
             onOpenAutoTrack = { showAutoTrackSheet = true },
+            onOpenAnalytics = onOpenAnalytics,
             onOpenCategories = onOpenCategories,
           )
         }
@@ -196,6 +199,7 @@ fun HomeScreen(
             incomeRial = uiState.totalIncomeRial,
             expenseRial = uiState.totalExpenseRial,
             unit = uiState.currencyUnit,
+            onOpenAnalytics = onOpenAnalytics,
           )
         }
 
@@ -336,6 +340,7 @@ private fun AppleHomeHeader(
   isAutoTrackActive: Boolean,
   onToggleCurrency: () -> Unit,
   onOpenAutoTrack: () -> Unit,
+  onOpenAnalytics: () -> Unit,
   onOpenCategories: () -> Unit,
 ) {
   val colors = AppleTheme.colors
@@ -388,6 +393,20 @@ private fun AppleHomeHeader(
                   .background(colors.systemGreen)
             )
           }
+        }
+      }
+      Surface(
+        onClick = onOpenAnalytics,
+        shape = CircleShape,
+        color = colors.cardBackground,
+        contentColor = colors.systemBlue,
+      ) {
+        Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.Rounded.Insights,
+            contentDescription = "داشبورد و تحلیل",
+            modifier = Modifier.size(20.dp),
+          )
         }
       }
       Surface(
@@ -451,6 +470,7 @@ private fun AppleBalanceCard(
   incomeRial: Long,
   expenseRial: Long,
   unit: CurrencyUnit,
+  onOpenAnalytics: () -> Unit,
 ) {
   val colors = AppleTheme.colors
   AppleGroupedCard(cornerRadius = 20.dp) {
@@ -487,6 +507,41 @@ private fun AppleBalanceCard(
           value = formatAmount(expenseRial, unit, includeUnit = true),
           accent = colors.systemRed,
           isIncome = false,
+        )
+      }
+      Spacer(modifier = Modifier.height(14.dp))
+      AppleHairlineDivider()
+      Row(
+        modifier =
+          Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onOpenAnalytics)
+            .padding(top = 12.dp, bottom = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Insights,
+            contentDescription = null,
+            tint = colors.systemBlue,
+            modifier = Modifier.size(18.dp),
+          )
+          Text(
+            text = "داشبورد، تحلیل و پیش‌بینی ماه بعد",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.systemBlue,
+          )
+        }
+        Icon(
+          imageVector = Icons.Rounded.ChevronLeft,
+          contentDescription = null,
+          tint = colors.systemBlue,
+          modifier = Modifier.size(18.dp),
         )
       }
     }

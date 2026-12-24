@@ -3,6 +3,8 @@ package com.hesab.app.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.hesab.app.analytics.MonthlyAnalytics
+import com.hesab.app.analytics.MonthlyAnalyticsEngine
 import com.hesab.app.data.DeleteCategoryResult
 import com.hesab.app.data.HesabRepository
 import com.hesab.app.data.local.CategoryEntity
@@ -11,6 +13,7 @@ import com.hesab.app.data.local.TransactionWithCategory
 import com.hesab.app.data.model.TransactionType
 import com.hesab.app.util.CurrencyUnit
 import com.hesab.app.util.JalaliCalendar
+import com.hesab.app.util.JalaliDate
 import com.hesab.app.util.JalaliYearMonth
 import com.hesab.app.util.parseUserAmountToRial
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -45,6 +48,7 @@ data class HesabUiState(
 class HesabViewModel(
   private val repository: HesabRepository,
   initialMonth: JalaliYearMonth = JalaliCalendar.today().toYearMonth(),
+  private val todayProvider: () -> JalaliDate = { JalaliCalendar.today() },
 ) : ViewModel() {
 
   private val selectedMonth = MutableStateFlow(initialMonth)
@@ -56,6 +60,31 @@ class HesabViewModel(
       val (startDay, endDay) = month.epochDayRange()
       repository.observeTransactionsInRange(startDay, endDay)
     }
+
+  private val historyTransactions =
+    selectedMonth.flatMapLatest { month ->
+      val (startDay, endDay) = MonthlyAnalyticsEngine.historyWindowRange(month)
+      repository.observeTransactionsInRange(startDay, endDay)
+    }
+
+  val analytics: StateFlow<MonthlyAnalytics> =
+    combine(selectedMonth, historyTransactions) { month, transactions ->
+        MonthlyAnalyticsEngine.compute(
+          selectedMonth = month,
+          today = todayProvider(),
+          windowTransactions = transactions,
+        )
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue =
+          MonthlyAnalyticsEngine.compute(
+            selectedMonth = initialMonth,
+            today = todayProvider(),
+            windowTransactions = emptyList(),
+          ),
+      )
 
   val uiState: StateFlow<HesabUiState> =
     combine(

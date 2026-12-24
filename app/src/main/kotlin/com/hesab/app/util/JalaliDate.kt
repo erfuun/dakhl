@@ -27,6 +27,12 @@ data class JalaliYearMonth(
   fun next(): JalaliYearMonth =
     if (month == 12) JalaliYearMonth(year + 1, 1) else JalaliYearMonth(year, month + 1)
 
+  fun minusMonths(count: Int): JalaliYearMonth {
+    var result = this
+    repeat(count.coerceAtLeast(0)) { result = result.previous() }
+    return result
+  }
+
   fun format(): String = "${JalaliCalendar.monthName(month)} ${toPersianDigits(year.toString())}"
 
   fun epochDayRange(): Pair<Long, Long> {
