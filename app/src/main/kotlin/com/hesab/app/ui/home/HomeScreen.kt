@@ -27,6 +27,7 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -61,6 +62,9 @@ import com.hesab.app.ui.components.AppleHairlineDivider
 import com.hesab.app.ui.components.AppleSectionHeader
 import com.hesab.app.ui.components.categoryIconFor
 import com.hesab.app.ui.theme.AppleTheme
+import com.hesab.app.update.AppUpdater
+import com.hesab.app.update.ReleaseInfo
+import com.hesab.app.update.UpdateCheckResult
 import com.hesab.app.util.CurrencyUnit
 import com.hesab.app.util.JalaliCalendar
 import com.hesab.app.util.formatAmount
@@ -84,11 +88,21 @@ fun HomeScreen(
   val snackbarHostState = remember { SnackbarHostState() }
   var showAddSheet by remember { mutableStateOf(false) }
   var showAutoTrackSheet by remember { mutableStateOf(false) }
+  var showUpdateSheet by remember { mutableStateOf(false) }
+  var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
   var isAutoTrackActive by remember {
     mutableStateOf(AutoTrackPrefs.hasSmsPermissions(context) && AutoTrackPrefs.isEnabled(context))
   }
   var editingTransaction by remember { mutableStateOf<TransactionWithCategory?>(null) }
   val colors = AppleTheme.colors
+
+  LaunchedEffect(Unit) {
+    val currentVersion = AppUpdater.getInstalledVersionName(context)
+    val result = AppUpdater.checkForUpdate(currentVersion)
+    if (result is UpdateCheckResult.UpdateAvailable) {
+      availableUpdate = result.release
+    }
+  }
 
   LaunchedEffect(uiState.snackbarMessage) {
     val msg = uiState.snackbarMessage
@@ -116,6 +130,56 @@ fun HomeScreen(
             onOpenAutoTrack = { showAutoTrackSheet = true },
             onOpenCategories = onOpenCategories,
           )
+        }
+
+        val pendingUpdate = availableUpdate
+        if (pendingUpdate != null) {
+          item {
+            AppleGroupedCard(cornerRadius = 14.dp) {
+              Row(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .clickable { showUpdateSheet = true }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                Box(
+                  modifier =
+                    Modifier.size(34.dp)
+                      .clip(RoundedCornerShape(9.dp))
+                      .background(colors.systemBlue.copy(alpha = 0.14f)),
+                  contentAlignment = Alignment.Center,
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.SystemUpdate,
+                    contentDescription = null,
+                    tint = colors.systemBlue,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = "نسخه جدید ${pendingUpdate.versionTag} آماده است",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.label,
+                  )
+                  Text(
+                    text = "برای دانلود و نصب لمس کنید",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryLabel,
+                  )
+                }
+                Text(
+                  text = "بروزرسانی",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = colors.systemBlue,
+                  fontWeight = FontWeight.SemiBold,
+                )
+              }
+            }
+          }
         }
 
         item {
@@ -252,6 +316,15 @@ fun HomeScreen(
         isAutoTrackActive =
           AutoTrackPrefs.hasSmsPermissions(context) && AutoTrackPrefs.isEnabled(context)
       },
+      onOpenUpdate = { showUpdateSheet = true },
+      onMessage = onShowMessage,
+    )
+  }
+
+  if (showUpdateSheet) {
+    UpdateSheet(
+      initialRelease = availableUpdate,
+      onDismiss = { showUpdateSheet = false },
       onMessage = onShowMessage,
     )
   }

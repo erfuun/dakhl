@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.Sms
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -49,6 +50,7 @@ import com.hesab.app.sms.SmsInboxScanner
 import com.hesab.app.ui.components.AppleGroupedCard
 import com.hesab.app.ui.components.AppleHairlineDivider
 import com.hesab.app.ui.theme.AppleTheme
+import com.hesab.app.update.AppUpdater
 import com.hesab.app.util.toPersianDigits
 import kotlinx.coroutines.launch
 
@@ -57,6 +59,7 @@ import kotlinx.coroutines.launch
 fun AutoTrackSheet(
   onDismiss: () -> Unit,
   onStatusChanged: () -> Unit,
+  onOpenUpdate: () -> Unit,
   onMessage: (String) -> Unit,
 ) {
   val context = LocalContext.current
@@ -259,6 +262,54 @@ fun AutoTrackSheet(
           style = MaterialTheme.typography.bodySmall,
           color = colors.secondaryLabel,
         )
+      }
+
+      AppleGroupedCard {
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clickable {
+                onDismiss()
+                onOpenUpdate()
+              }
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier =
+              Modifier.size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.systemIndigo.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.SystemUpdate,
+              contentDescription = null,
+              tint = colors.systemIndigo,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "بروزرسانی برنامه",
+              style = MaterialTheme.typography.bodyLarge,
+              fontWeight = FontWeight.Medium,
+              color = colors.label,
+            )
+            Text(
+              text = "نسخه فعلی: ${toPersianDigits(AppUpdater.getInstalledVersionName(context))}",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.secondaryLabel,
+            )
+          }
+          Text(
+            text = "بررسی",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.systemBlue,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
       }
 
       Spacer(modifier = Modifier.height(20.dp))
