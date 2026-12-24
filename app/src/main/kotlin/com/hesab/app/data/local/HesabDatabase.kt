@@ -1,0 +1,147 @@
+package com.hesab.app.data.local
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.TypeConverter
+import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.hesab.app.data.model.TransactionType
+
+class HesabConverters {
+  @TypeConverter
+  fun fromTransactionType(type: TransactionType): String = type.name
+
+  @TypeConverter
+  fun toTransactionType(value: String): TransactionType = TransactionType.valueOf(value)
+}
+
+@Database(
+  entities = [CategoryEntity::class, TransactionEntity::class],
+  version = 2,
+  exportSchema = false,
+)
+@TypeConverters(HesabConverters::class)
+abstract class HesabDatabase : RoomDatabase() {
+  abstract fun hesabDao(): HesabDao
+
+  companion object {
+    @Volatile private var instance: HesabDatabase? = null
+
+    private val MIGRATION_1_2 =
+      object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE transactions ADD COLUMN smsHash TEXT")
+          db.execSQL(
+            "CREATE UNIQUE INDEX IF NOT EXISTS index_transactions_smsHash ON transactions(smsHash)"
+          )
+        }
+      }
+
+    fun getInstance(context: Context): HesabDatabase =
+      instance
+        ?: synchronized(this) {
+          instance
+            ?: Room.databaseBuilder(
+                context.applicationContext,
+                HesabDatabase::class.java,
+                "hesab.db",
+              )
+              .addMigrations(MIGRATION_1_2)
+              .build()
+              .also { instance = it }
+        }
+  }
+}
+
+object DefaultCategories {
+  val items: List<CategoryEntity> =
+    listOf(
+      CategoryEntity(
+        name = "خوراک و رستوران",
+        type = TransactionType.EXPENSE,
+        iconKey = "restaurant",
+        colorHex = 0xFFFF9500L,
+        isDefault = true,
+      ),
+      CategoryEntity(
+        name = "حمل‌ونقل",
+        type = TransactionType.EXPENSE,
+        iconKey = "directions_car",
+        colorHex = 0xFF007AFFL,
+        isDefault = true,
+      ),
+      CategoryEntity(
+        name = "خرید",
+        type = TransactionType.EXPENSE,
+        iconKey = "shopping_bag",
+        colorHex = 0xFFFF2D55L,
+        isDefault = true,
+      ),
+      CategoryEntity(
+        name = "قبوض و خانه",
+        type = TransactionType.EXPENSE,
+        iconKey = "home",
+        colorHex = 0xFF30B0C7L,
+        isDefault = true,
+      ),
+      CategoryEntity(
+        name = "اینترنت و موبایل",
+        type = TransactionType.EXPENSE,
+        iconKey = "wifi",
+        colorHex = 0xFF32ADE6L,
+        isDefault = true,
+      ),
+      CategoryEntity(
+        name = "هوش مصنوعی و اشتراک‌ها",
+        type = TransactionType.EXPENSE,
+        iconKey = "auto_awesome",
+        colorHex = 0xFF5856D6L,
+        isDefault = true,
+      ),
+      CategoryEntity(
+        name = "سلامت",
+        type = TransactionType.EXPENSE,
+        iconKey = "local_hospital",
+        colorHex = 0xFFFF3B30L,
+        isDefault = true,
+      ),
+      CategoryEntity(
+        name = "تفریح",
+        type = TransactionType.EXPENSE,
+        iconKey = "movie",
+        colorHex = 0xFFAF52DEL,
+        isDefault = true,
+      ),
+      CategoryEntity(
+        name = "سایر هزینه‌ها",
+        type = TransactionType.EXPENSE,
+        iconKey = "more_horiz",
+        colorHex = 0xFF8E8E93L,
+        isDefault = true,
+      ),
+      CategoryEntity(
+        name = "حقوق",
+        type = TransactionType.INCOME,
+        iconKey = "work",
+        colorHex = 0xFF34C759L,
+        isDefault = true,
+      ),
+      CategoryEntity(
+        name = "فریلنس و پروژه",
+        type = TransactionType.INCOME,
+        iconKey = "laptop",
+        colorHex = 0xFF5856D6L,
+        isDefault = true,
+      ),
+      CategoryEntity(
+        name = "هدیه و متفرقه",
+        type = TransactionType.INCOME,
+        iconKey = "card_giftcard",
+        colorHex = 0xFFFF9500L,
+        isDefault = true,
+      ),
+    )
+}

@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Apple-style squircle sized to stay 100% inside Android 12+ 72dp circular splash mask -->
+    <path android:pathData="M40,28 L68,28 C74.63,28 80,33.37 80,40 L80,68 C80,74.63 74.63,80 68,80 L40,80 C33.37,80 28,74.63 28,68 L28,40 C28,33.37 33.37,28 40,28 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="30"
+                android:startY="28"
+                android:endX="78"
+                android:endY="80"
+                android:type="linear">
+                <item android:offset="0.0" android:color="#FF2997FF" />
+                <item android:offset="0.52" android:color="#FF007AFF" />
+                <item android:offset="1.0" android:color="#FF0046C7" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Subtle inner card peeking out from top of wallet -->
+    <path
+        android:fillColor="#B3E0F2FE"
+        android:pathData="M42,43.5 C42,41.29 43.79,39.5 46,39.5 L63,39.5 C65.21,39.5 67,41.29 67,43.5 L67,47 L42,47 Z" />
+
+    <!-- Main minimalist white wallet body -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M38,47.5 C38,44.74 40.24,42.5 43,42.5 L65,42.5 C67.76,42.5 70,44.74 70,47.5 L70,63.5 C70,66.26 67.76,68.5 65,68.5 L43,68.5 C40.24,68.5 38,66.26 38,63.5 Z" />
+
+    <!-- Subtle balance/ledger bar inside wallet -->
+    <path
+        android:fillColor="#FFE5F0FF"
+        android:pathData="M43,49.5 L55,49.5 C55.83,49.5 56.5,50.17 56.5,51 C56.5,51.83 55.83,52.5 55,52.5 L43,52.5 C42.17,52.5 41.5,51.83 41.5,51 C41.5,50.17 42.17,49.5 43,49.5 Z" />
+
+    <!-- Wallet clasp pill -->
+    <path
+        android:fillColor="#FF0066E5"
+        android:pathData="M60,52 L70,52 L70,60 L60,60 C57.79,60 56,58.21 56,56 C56,53.79 57.79,52 60,52 Z" />
+
+    <!-- iOS System Green accent dot -->
+    <path
+        android:fillColor="#FF34C759"
+        android:pathData="M60.2,54.1 A1.9,1.9 0 1,1 60.19,54.1 Z" />
+</vector>

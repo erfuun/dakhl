@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>دخل — مدیریت هوشمند دخل و خرج برای اندروید</title>
+    <meta
+      name="description"
+      content="اپلیکیشن اندرویدی دخل برای مدیریت هزینه‌ها و درآمدها با ثبت خودکار پیامک بانکی، تقویم جلالی، پشتیبانی تومان و ریال و طراحی الهام‌گرفته از اپل."
+    />
+    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="nav">
+      <div class="container nav-inner">
+        <a class="brand" href="#">
+          <img src="favicon.svg" alt="لوگوی دخل" />
+          <span>دخل</span>
+        </a>
+        <nav class="nav-links" aria-label="بخش‌های صفحه">
+          <a href="#features">امکانات</a>
+          <a href="#auto-track">ردیابی خودکار</a>
+          <a href="#privacy">حریم خصوصی</a>
+        </nav>
+        <a
+          class="pill-btn pill-btn-primary"
+          href="https://github.com/erfuun/dakhl"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          مشاهده در گیت‌هاب
+        </a>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="container hero-grid">
+          <div>
+            <div class="eyebrow">
+              <span class="eyebrow-dot" aria-hidden="true"></span>
+              متن‌باز • اندروید • ۱۰۰٪ آفلاین
+            </div>
+            <h1>دخل و خرجت،<br />همیشه مرتب و شفاف.</h1>
+            <p>
+              <strong>دخل</strong> یک اپلیکیشن سبک و سریع برای مدیریت هزینه‌ها و درآمدهای روزمره است؛
+              با ثبت خودکار پیامک‌های بانکی ایران، تقویم جلالی، پشتیبانی کامل از تومان و ریال و
+              طراحی ساده و خوانا.
+            </p>
+            <div class="hero-actions">
+              <a
+                class="pill-btn pill-btn-primary"
+                href="https://github.com/erfuun/dakhl"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                سورس‌کد و بیلد در گیت‌هاب
+              </a>
+              <a class="pill-btn pill-btn-secondary" href="#features">
+                آشنایی با امکانات
+              </a>
+            </div>
+            <div class="hero-meta">
+              <span>Kotlin + Jetpack Compose</span>
+              <span>ذخیره‌سازی محلی Room</span>
+              <span>فونت فارسی استعداد</span>
+            </div>
+          </div>
+
+          <div class="phone-showcase">
+            <div class="phone-frame">
+              <img
+                src="assets/app-home.png"
+                alt="نمایی از صفحه اصلی اپلیکیشن دخل با تراز ماهانه، درآمد، هزینه و لیست تراکنش‌ها"
+                width="310"
+                height="689"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="section">
+        <div class="container">
+          <div class="section-header">
+            <div class="section-kicker">امکانات اصلی</div>
+            <h2>همه چیزهایی که واقعاً به کار می‌آید</h2>
+          </div>
+
+          <div class="bento-grid">
+            <article class="card">
+              <div class="card-icon icon-green" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                </svg>
+              </div>
+              <h3>ردیابی خودکار پیامک بانکی</h3>
+              <p>
+                پیامک‌های برداشت و واریز بانک‌های ایران (ملت، ملی، بلوبانک، سامان، پاسارگاد و...) را
+                خودکار می‌خواند، رمز پویا و مانده حساب را نادیده می‌گیرد و بدون تکرار ثبت می‌کند.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-icon icon-blue" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
+                  <line x1="16" y1="2" x2="16" y2="6" />
+                  <line x1="8" y1="2" x2="8" y2="6" />
+                  <line x1="3" y1="10" x2="21" y2="10" />
+                </svg>
+              </div>
+              <h3>تقویم جلالی و تومان / ریال</h3>
+              <p>
+                گزارش ماهانه دقیق بر اساس ماه‌های شمسی، نمایش تفکیک هزینه‌ها به تفکیک دسته و تغییر
+                سریع واحد نمایش و ورود مبلغ بین تومان و ریال تنها با یک لمس.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-icon icon-indigo" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                  <rect x="14" y="14" width="7" height="7" rx="1.5" />
+                  <rect x="3" y="14" width="7" height="7" rx="1.5" />
+                </svg>
+              </div>
+              <h3>دسته‌بندی‌های کاربردی و شخصی</h3>
+              <p>
+                شامل دسته‌های آماده برای زندگی روزمره از جمله خوراک، حمل‌ونقل، اینترنت و موبایل،
+                هوش مصنوعی و اشتراک‌ها، قبوض، حقوق و فریلنس؛ همراه با امکان ساخت دسته دلخواه.
+              </p>
+            </article>
+
+            <article class="card">
+              <div class="card-icon icon-orange" aria-hidden="true">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
+                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                </svg>
+              </div>
+              <h3>۱۰۰٪ محلی و بدون سرور</h3>
+              <p>
+                تمام تراکنش‌ها و پردازش پیامک‌ها فقط روی گوشی شما با پایگاه‌داده Room انجام می‌شود.
+                هیچ حساب کاربری، سرور خارجی یا ارسال اطلاعاتی وجود ندارد.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="auto-track" class="section">
+        <div class="container">
+          <div class="section-header">
+            <div class="section-kicker">ردیابی خودکار</div>
+            <h2>چطور تراکنش‌ها خودکار ثبت می‌شوند؟</h2>
+          </div>
+
+          <div class="grouped-list">
+            <div class="step-row">
+              <div class="step-num">۱</div>
+              <div>
+                <h3>فعال‌سازی دسترسی پیامک</h3>
+                <p>
+                  از آیکون پیامک در بالای صفحه اصلی، ردیابی خودکار را روشن کنید. هر زمان بخواهید
+                  می‌توانید آن را خاموش کنید.
+                </p>
+              </div>
+            </div>
+            <div class="step-row">
+              <div class="step-num">۲</div>
+              <div>
+                <h3>تشخیص هوشمند مبلغ و دسته</h3>
+                <p>
+                  هر پیامک بانکی بلافاصله روی دستگاه تحلیل می‌شود؛ نوع تراکنش (هزینه یا درآمد)،
+                  نام بانک و دسته پیشنهادی به‌صورت خودکار انتخاب می‌شود.
+                </p>
+              </div>
+            </div>
+            <div class="step-row">
+              <div class="step-num">۳</div>
+              <div>
+                <h3>اسکن ۳۰ روز اخیر بدون تکرار</h3>
+                <p>
+                  با یک لمس می‌توانید پیامک‌های بانکی یک ماه اخیر را هم وارد کنید؛ هش یکتا برای هر
+                  پیامک جلوی ثبت تکراری را می‌گیرد.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="privacy" class="section">
+        <div class="container">
+          <div class="card privacy-card">
+            <div class="privacy-copy">
+              <div class="section-kicker">متن‌باز و شفاف</div>
+              <h3>کد برنامه کاملاً قابل بررسی است</h3>
+              <p>
+                دخل با ابزارهای استاندارد اندروید ساخته شده و کد آن به صورت عمومی روی گیت‌هاب در
+                دسترس است. می‌توانید خودتان بیلد بگیرید، بررسی کنید یا ویژگی جدید اضافه کنید.
+              </p>
+              <div class="tech-pills">
+                <span class="tech-pill">Kotlin 2.3</span>
+                <span class="tech-pill">Jetpack Compose</span>
+                <span class="tech-pill">Room + KSP</span>
+                <span class="tech-pill">Navigation 3</span>
+                <span class="tech-pill">Apple HIG Styling</span>
+                <span class="tech-pill">MIT License</span>
+              </div>
+            </div>
+            <a
+              class="pill-btn pill-btn-primary"
+              href="https://github.com/erfuun/dakhl"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              رفتن به مخزن گیت‌هاب
+            </a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="container footer-inner">
+        <span>دخل — مدیریت هوشمند دخل و خرج برای اندروید</span>
+        <a href="https://github.com/erfuun/dakhl" target="_blank" rel="noopener noreferrer">
+          github.com/erfuun/dakhl
+        </a>
+      </div>
+    </footer>
+  </body>
+</html>

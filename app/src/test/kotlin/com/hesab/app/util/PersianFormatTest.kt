@@ -1,0 +1,29 @@
+package com.hesab.app.util
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class PersianFormatTest {
+  @Test
+  fun normalizesPersianArabicAndLatinDigits() {
+    assertEquals("1234567890", normalizeDigits("۱۲۳۴۵۶۷۸۹۰"))
+    assertEquals("123450", normalizeDigits("١٢٣٬450 تومان"))
+  }
+
+  @Test
+  fun parsesTomanAndRialToRial() {
+    assertEquals(500_000L, parseUserAmountToRial("۵۰٬۰۰۰", CurrencyUnit.TOMAN))
+    assertEquals(50_000L, parseUserAmountToRial("50000", CurrencyUnit.RIAL))
+    assertNull(parseUserAmountToRial("0", CurrencyUnit.TOMAN))
+    assertNull(parseUserAmountToRial("", CurrencyUnit.TOMAN))
+  }
+
+  @Test
+  fun formatsAmountsInTomanAndRial() {
+    assertEquals("۱۵۰٬۰۰۰ تومان", formatAmount(1_500_000L, CurrencyUnit.TOMAN))
+    assertEquals("۱٬۵۰۰٬۰۰۰ ریال", formatAmount(1_500_000L, CurrencyUnit.RIAL))
+    assertEquals("\u200E−۵۰٬۰۰۰ تومان", formatAmount(-500_000L, CurrencyUnit.TOMAN))
+    assertEquals("\u200E+۵۰٬۰۰۰ تومان", formatAmount(500_000L, CurrencyUnit.TOMAN, showSign = true))
+  }
+}

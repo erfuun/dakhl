@@ -1,0 +1,190 @@
+package com.hesab.app.ui
+
+import com.hesab.app.data.DeleteCategoryResult
+import com.hesab.app.data.HesabRepository
+import com.hesab.app.data.local.CategoryEntity
+import com.hesab.app.data.local.DefaultCategories
+import com.hesab.app.data.local.TransactionEntity
+import com.hesab.app.data.local.TransactionWithCategory
+import com.hesab.app.data.model.TransactionType
+import com.hesab.app.util.CurrencyUnit
+import com.hesab.app.util.JalaliCalendar
+import com.hesab.app.util.JalaliYearMonth
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HesabViewModelTest {
+  private val testDispatcher = StandardTestDispatcher()
+
+  @Before
+  fun setUp() {
+    Dispatchers.setMain(testDispatcher)
+  }
+
+  @After
+  fun tearDown() {
+    Dispatchers.resetMain()
+  }
+
+  @Test
+  fun calculatesMonthlySummaryAndExpenseBreakdown() =
+    runTest(testDispatcher) {
+      val repo = FakeHesabRepository()
+      val month = JalaliYearMonth(1405, 10)
+      val vm = HesabViewModel(repo, initialMonth = month)
+
+      val collectJob = launch { vm.uiState.collect {} }
+      advanceUntilIdle()
+
+      val categories = vm.uiState.value.categories
+      val food = categories.first { it.type == TransactionType.EXPENSE }
+      val salary = categories.first { it.type == TransactionType.INCOME }
+      val dayInMonth = JalaliCalendar.toGregorian(1405, 10, 5).toEpochDay()
+
+      assertTrue(vm.saveTransaction(0L, "1000000", TransactionType.INCOME, salary.id, "حقوق", dayInMonth))
+      assertTrue(vm.saveTransaction(0L, "250000", TransactionType.EXPENSE, food.id, "ناهار", dayInMonth))
+      advanceUntilIdle()
+
+      val state = vm.uiState.value
+      assertEquals(10_000_000L, state.totalIncomeRial)
+      assertEquals(2_500_000L, state.totalExpenseRial)
+      assertEquals(7_500_000L, state.balanceRial)
+      assertEquals(1, state.expenseBreakdown.size)
+      assertEquals(food.id, state.expenseBreakdown.first().category.id)
+      assertEquals(1.0f, state.expenseBreakdown.first().share, 0.001f)
+
+      vm.toggleCurrencyUnit()
+      advanceUntilIdle()
+      assertEquals(CurrencyUnit.RIAL, vm.uiState.value.currencyUnit)
+
+      collectJob.cancel()
+    }
+
+  @Test
+  fun blocksDeletingCategoryWithExistingTransactions() =
+    runTest(testDispatcher) {
+      val repo = FakeHesabRepository()
+      val month = JalaliYearMonth(1405, 10)
+      val vm = HesabViewModel(repo, initialMonth = month)
+
+      val collectJob = launch { vm.uiState.collect {} }
+      advanceUntilIdle()
+
+      assertTrue(vm.addCategory("کافه", TransactionType.EXPENSE, "coffee", 0xFF6A1B9AL))
+      advanceUntilIdle()
+      val customCategory = vm.uiState.value.categories.first { it.name == "کافه" }
+      val dayInMonth = JalaliCalendar.toGregorian(1405, 10, 5).toEpochDay()
+
+      vm.saveTransaction(0L, "120000", TransactionType.EXPENSE, customCategory.id, "", dayInMonth)
+      advanceUntilIdle()
+
+      vm.deleteCategory(customCategory)
+      advanceUntilIdle()
+
+      assertTrue(vm.uiState.value.categories.any { it.id == customCategory.id })
+      assertEquals("این دسته‌بندی تراکنش دارد و قابل حذف نیست.", vm.uiState.value.snackbarMessage)
+
+      collectJob.cancel()
+    }
+}
+
+private class FakeHesabRepository : HesabRepository {
+  private val categories = MutableStateFlow<List<CategoryEntity>>(emptyList())
+  private val transactions = MutableStateFlow<List<TransactionEntity>>(emptyList())
+  private var nextCategoryId = 1L
+  private var nextTxId = 1L
+
+  override suspend fun ensureDefaultCategories() {
+    if (categories.value.isEmpty()) {
+      categories.value = DefaultCategories.items.map { it.copy(id = nextCategoryId++) }
+    }
+  }
+
+  override fun observeTransactionsInRange(
+    startEpochDay: Long,
+    endEpochDay: Long,
+  ): Flow<List<TransactionWithCategory>> =
+    combine(transactions, categories) { txs, cats ->
+      val catMap = cats.associateBy { it.id }
+      txs
+        .filter { it.epochDay in startEpochDay..endEpochDay }
+        .sortedWith(compareByDescending<TransactionEntity> { it.epochDay }.thenByDescending { it.createdAtMillis })
+        .mapNotNull { tx -> catMap[tx.categoryId]?.let { TransactionWithCategory(tx, it) } }
+    }
+
+  override fun observeCategories(): Flow<List<CategoryEntity>> = categories
+
+  override suspend fun saveTransaction(transaction: TransactionEntity) {
+    if (transaction.id == 0L) {
+      transactions.value = transactions.value + transaction.copy(id = nextTxId++)
+    } else {
+      transactions.value = transactions.value.map { if (it.id == transaction.id) transaction else it }
+    }
+  }
+
+  override suspend fun saveParsedSmsTransaction(parsed: com.hesab.app.sms.ParsedBankSms): Boolean {
+    if (transactions.value.any { it.smsHash == parsed.smsHash }) return false
+    val cat =
+      categories.value.firstOrNull { it.type == parsed.type && it.name == parsed.suggestedCategoryName }
+        ?: categories.value.firstOrNull { it.type == parsed.type }
+        ?: return false
+    saveTransaction(
+      TransactionEntity(
+        amountRial = parsed.amountRial,
+        type = parsed.type,
+        categoryId = cat.id,
+        note = parsed.note,
+        epochDay = parsed.epochDay,
+        smsHash = parsed.smsHash,
+      )
+    )
+    return true
+  }
+
+  override suspend fun deleteTransaction(transaction: TransactionEntity) {
+    transactions.value = transactions.value.filterNot { it.id == transaction.id }
+  }
+
+  override suspend fun addCategory(
+    name: String,
+    type: TransactionType,
+    iconKey: String,
+    colorHex: Long,
+  ): Long {
+    val id = nextCategoryId++
+    categories.value =
+      categories.value +
+        CategoryEntity(
+          id = id,
+          name = name,
+          type = type,
+          iconKey = iconKey,
+          colorHex = colorHex,
+          isDefault = false,
+        )
+    return id
+  }
+
+  override suspend fun deleteCategory(category: CategoryEntity): DeleteCategoryResult {
+    if (transactions.value.any { it.categoryId == category.id }) {
+      return DeleteCategoryResult.HasTransactions
+    }
+    categories.value = categories.value.filterNot { it.id == category.id }
+    return DeleteCategoryResult.Deleted
+  }
+}

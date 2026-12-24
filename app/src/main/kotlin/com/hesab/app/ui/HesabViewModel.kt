@@ -1,0 +1,201 @@
+package com.hesab.app.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.hesab.app.data.DeleteCategoryResult
+import com.hesab.app.data.HesabRepository
+import com.hesab.app.data.local.CategoryEntity
+import com.hesab.app.data.local.TransactionEntity
+import com.hesab.app.data.local.TransactionWithCategory
+import com.hesab.app.data.model.TransactionType
+import com.hesab.app.util.CurrencyUnit
+import com.hesab.app.util.JalaliCalendar
+import com.hesab.app.util.JalaliYearMonth
+import com.hesab.app.util.parseUserAmountToRial
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class CategoryBreakdown(
+  val category: CategoryEntity,
+  val totalRial: Long,
+  val share: Float,
+)
+
+data class HesabUiState(
+  val isLoading: Boolean = true,
+  val selectedMonth: JalaliYearMonth = JalaliCalendar.today().toYearMonth(),
+  val currencyUnit: CurrencyUnit = CurrencyUnit.TOMAN,
+  val totalIncomeRial: Long = 0L,
+  val totalExpenseRial: Long = 0L,
+  val balanceRial: Long = 0L,
+  val transactions: List<TransactionWithCategory> = emptyList(),
+  val expenseBreakdown: List<CategoryBreakdown> = emptyList(),
+  val categories: List<CategoryEntity> = emptyList(),
+  val snackbarMessage: String? = null,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class HesabViewModel(
+  private val repository: HesabRepository,
+  initialMonth: JalaliYearMonth = JalaliCalendar.today().toYearMonth(),
+) : ViewModel() {
+
+  private val selectedMonth = MutableStateFlow(initialMonth)
+  private val currencyUnit = MutableStateFlow(CurrencyUnit.TOMAN)
+  private val snackbarMessage = MutableStateFlow<String?>(null)
+
+  private val monthTransactions =
+    selectedMonth.flatMapLatest { month ->
+      val (startDay, endDay) = month.epochDayRange()
+      repository.observeTransactionsInRange(startDay, endDay)
+    }
+
+  val uiState: StateFlow<HesabUiState> =
+    combine(
+        selectedMonth,
+        currencyUnit,
+        monthTransactions,
+        repository.observeCategories(),
+        snackbarMessage,
+      ) { month, unit, transactions, categories, message ->
+        val totalIncome =
+          transactions
+            .filter { it.transaction.type == TransactionType.INCOME }
+            .sumOf { it.transaction.amountRial }
+        val totalExpense =
+          transactions
+            .filter { it.transaction.type == TransactionType.EXPENSE }
+            .sumOf { it.transaction.amountRial }
+
+        val breakdown =
+          if (totalExpense > 0L) {
+            transactions
+              .filter { it.transaction.type == TransactionType.EXPENSE }
+              .groupBy { it.category }
+              .map { (category, items) ->
+                val sum = items.sumOf { it.transaction.amountRial }
+                CategoryBreakdown(
+                  category = category,
+                  totalRial = sum,
+                  share = (sum.toDouble() / totalExpense.toDouble()).toFloat(),
+                )
+              }
+              .sortedByDescending { it.totalRial }
+          } else {
+            emptyList()
+          }
+
+        HesabUiState(
+          isLoading = false,
+          selectedMonth = month,
+          currencyUnit = unit,
+          totalIncomeRial = totalIncome,
+          totalExpenseRial = totalExpense,
+          balanceRial = totalIncome - totalExpense,
+          transactions = transactions,
+          expenseBreakdown = breakdown,
+          categories = categories,
+          snackbarMessage = message,
+        )
+      }
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = HesabUiState(selectedMonth = initialMonth),
+      )
+
+  init {
+    viewModelScope.launch { repository.ensureDefaultCategories() }
+  }
+
+  fun previousMonth() {
+    selectedMonth.value = selectedMonth.value.previous()
+  }
+
+  fun nextMonth() {
+    selectedMonth.value = selectedMonth.value.next()
+  }
+
+  fun toggleCurrencyUnit() {
+    currencyUnit.value =
+      if (currencyUnit.value == CurrencyUnit.TOMAN) CurrencyUnit.RIAL else CurrencyUnit.TOMAN
+  }
+
+  fun saveTransaction(
+    id: Long,
+    amountInput: String,
+    type: TransactionType,
+    categoryId: Long,
+    note: String,
+    epochDay: Long,
+  ): Boolean {
+    val amountRial = parseUserAmountToRial(amountInput, currencyUnit.value) ?: return false
+    if (categoryId <= 0L) return false
+    viewModelScope.launch {
+      repository.saveTransaction(
+        TransactionEntity(
+          id = id,
+          amountRial = amountRial,
+          type = type,
+          categoryId = categoryId,
+          note = note.trim(),
+          epochDay = epochDay,
+        )
+      )
+    }
+    return true
+  }
+
+  fun deleteTransaction(transaction: TransactionEntity) {
+    viewModelScope.launch { repository.deleteTransaction(transaction) }
+  }
+
+  fun addCategory(
+    name: String,
+    type: TransactionType,
+    iconKey: String,
+    colorHex: Long,
+  ): Boolean {
+    val trimmed = name.trim()
+    if (trimmed.isEmpty()) return false
+    viewModelScope.launch { repository.addCategory(trimmed, type, iconKey, colorHex) }
+    return true
+  }
+
+  fun deleteCategory(category: CategoryEntity) {
+    viewModelScope.launch {
+      when (repository.deleteCategory(category)) {
+        DeleteCategoryResult.Deleted -> {
+          snackbarMessage.value = "دسته‌بندی «${category.name}» حذف شد."
+        }
+        DeleteCategoryResult.HasTransactions -> {
+          snackbarMessage.value = "این دسته‌بندی تراکنش دارد و قابل حذف نیست."
+        }
+      }
+    }
+  }
+
+  fun showSnackbar(message: String) {
+    snackbarMessage.value = message
+  }
+
+  fun clearSnackbar() {
+    snackbarMessage.value = null
+  }
+
+  companion object {
+    fun factory(repository: HesabRepository): ViewModelProvider.Factory =
+      object : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T =
+          HesabViewModel(repository) as T
+      }
+  }
+}
