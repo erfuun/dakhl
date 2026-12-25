@@ -1,5 +1,8 @@
 package com.hesab.app.ui.home
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,10 +22,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -53,7 +59,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hesab.app.HesabApplication
 import com.hesab.app.sms.AutoTrackPrefs
 import com.hesab.app.sms.BankSmsParser
+import com.hesab.app.sms.SmsInboxScanner
 import com.hesab.app.ui.components.AppleGroupedCard
+import com.hesab.app.ui.components.AppleHairlineDivider
 import com.hesab.app.ui.theme.AppleTheme
 import com.hesab.app.update.AppUpdater
 import com.hesab.app.util.toPersianDigits
@@ -74,14 +82,35 @@ fun AutoTrackSheet(
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val colors = AppleTheme.colors
 
-  var hasAccess by remember { mutableStateOf(AutoTrackPrefs.hasNotificationAccess(context)) }
-  var isEnabled by remember { mutableStateOf(AutoTrackPrefs.isEnabled(context)) }
+  var hasSmsPermission by remember { mutableStateOf(AutoTrackPrefs.hasSmsPermissions(context)) }
+  var isSmsEnabled by remember { mutableStateOf(AutoTrackPrefs.isEnabled(context)) }
+  var hasNotificationAccess by remember {
+    mutableStateOf(AutoTrackPrefs.hasNotificationAccess(context))
+  }
+  var isNotificationEnabled by remember {
+    mutableStateOf(AutoTrackPrefs.isNotificationEnabled(context))
+  }
+  var isScanning by remember { mutableStateOf(false) }
   var pastedSms by remember { mutableStateOf("") }
+
+  val permissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+      hasSmsPermission = AutoTrackPrefs.hasSmsPermissions(context)
+      if (hasSmsPermission) {
+        AutoTrackPrefs.setEnabled(context, true)
+        isSmsEnabled = true
+        onStatusChanged()
+        onMessage("ردیابی خودکار پیامک بانکی فعال شد.")
+      } else {
+        onMessage("برای ثبت خودکار پیامک، دسترسی پیامک لازم است.")
+      }
+    }
 
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
-        hasAccess = AutoTrackPrefs.hasNotificationAccess(context)
+        hasNotificationAccess = AutoTrackPrefs.hasNotificationAccess(context)
+        hasSmsPermission = AutoTrackPrefs.hasSmsPermissions(context)
         onStatusChanged()
       }
     }
@@ -124,6 +153,68 @@ fun AutoTrackSheet(
       }
 
       AppleGroupedCard {
+        // 1. Bank SMS Auto-Track
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier =
+              Modifier.size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.systemGreen.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Sms,
+              contentDescription = null,
+              tint = colors.systemGreen,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "ثبت خودکار از پیامک بانکی",
+              style = MaterialTheme.typography.bodyLarge,
+              fontWeight = FontWeight.Medium,
+              color = colors.label,
+            )
+            Text(
+              text =
+                if (hasSmsPermission && isSmsEnabled) "فعال برای پیامک‌های جدید"
+                else "پیامک برداشت و واریز را خودکار ثبت می‌کند",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.secondaryLabel,
+            )
+          }
+          Switch(
+            checked = hasSmsPermission && isSmsEnabled,
+            onCheckedChange = { checked ->
+              if (checked && !hasSmsPermission) {
+                permissionLauncher.launch(
+                  arrayOf(
+                    Manifest.permission.RECEIVE_SMS,
+                    Manifest.permission.READ_SMS,
+                  )
+                )
+              } else {
+                AutoTrackPrefs.setEnabled(context, checked)
+                isSmsEnabled = checked
+                onStatusChanged()
+              }
+            },
+            colors =
+              SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = colors.systemGreen,
+              ),
+          )
+        }
+
+        AppleHairlineDivider(insetStart = 66.dp)
+
+        // 2. Notification Auto-Track (Bank apps + SMS notifications)
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -152,23 +243,24 @@ fun AutoTrackSheet(
             )
             Text(
               text =
-                if (hasAccess && isEnabled) "فعال برای اعلان پیامک و اپ‌های بانکی"
-                else "بدون نیاز به دسترسی پیامک؛ فقط از اعلان‌ها می‌خواند",
+                if (hasNotificationAccess && isNotificationEnabled)
+                  "فعال برای اعلان اپ‌های بانکی و پیامک‌ها"
+                else "اعلان اپ‌های بانکی (بلوبانک، ویپاد و...) را خودکار ثبت می‌کند",
               style = MaterialTheme.typography.bodySmall,
               color = colors.secondaryLabel,
             )
           }
           Switch(
-            checked = hasAccess && isEnabled,
+            checked = hasNotificationAccess && isNotificationEnabled,
             onCheckedChange = { checked ->
-              if (checked && !hasAccess) {
-                AutoTrackPrefs.setEnabled(context, true)
-                isEnabled = true
+              if (checked && !hasNotificationAccess) {
+                AutoTrackPrefs.setNotificationEnabled(context, true)
+                isNotificationEnabled = true
                 AutoTrackPrefs.openNotificationListenerSettings(context)
                 onMessage("در تنظیمات اندروید، دسترسی اعلان را برای Dakhl فعال کنید.")
               } else {
-                AutoTrackPrefs.setEnabled(context, checked)
-                isEnabled = checked
+                AutoTrackPrefs.setNotificationEnabled(context, checked)
+                isNotificationEnabled = checked
                 onStatusChanged()
               }
             },
@@ -179,9 +271,80 @@ fun AutoTrackSheet(
               ),
           )
         }
+
+        AppleHairlineDivider(insetStart = 66.dp)
+
+        // 3. Scan Last 30 Days SMS Inbox
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clickable(enabled = !isScanning) {
+                if (!hasSmsPermission) {
+                  permissionLauncher.launch(
+                    arrayOf(
+                      Manifest.permission.RECEIVE_SMS,
+                      Manifest.permission.READ_SMS,
+                    )
+                  )
+                } else {
+                  isScanning = true
+                  scope.launch {
+                    val count = SmsInboxScanner.scanRecentBankSms(context, app.repository)
+                    isScanning = false
+                    val msg =
+                      if (count > 0) {
+                        "${toPersianDigits(count.toString())} تراکنش جدید از پیامک‌ها ثبت شد."
+                      } else {
+                        "تراکنش جدیدی در پیامک‌های ۳۰ روز اخیر پیدا نشد."
+                      }
+                    onMessage(msg)
+                    onDismiss()
+                  }
+                }
+              }
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier =
+              Modifier.size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.systemBlue.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            if (isScanning) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = colors.systemBlue,
+              )
+            } else {
+              Icon(
+                imageVector = Icons.Rounded.MarkEmailRead,
+                contentDescription = null,
+                tint = colors.systemBlue,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "اسکن پیامک‌های ۳۰ روز اخیر",
+              style = MaterialTheme.typography.bodyLarge,
+              fontWeight = FontWeight.Medium,
+              color = colors.systemBlue,
+            )
+            Text(
+              text = "تراکنش‌های تکراری به‌صورت خودکار نادیده گرفته می‌شوند",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.secondaryLabel,
+            )
+          }
+        }
       }
 
-      // Paste Bank SMS Card (works with zero permissions)
+      // Paste Bank SMS Card
       AppleGroupedCard {
         Column(
           modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -293,7 +456,7 @@ fun AutoTrackSheet(
           modifier = Modifier.size(15.dp),
         )
         Text(
-          text = "همه اعلان‌ها فقط روی گوشی شما پردازش می‌شوند و هیچ اطلاعاتی به بیرون ارسال نمی‌شود.",
+          text = "همه پیامک‌ها و اعلان‌ها فقط روی گوشی شما پردازش می‌شوند و هیچ اطلاعاتی به بیرون ارسال نمی‌شود.",
           style = MaterialTheme.typography.bodySmall,
           color = colors.secondaryLabel,
         )

@@ -16,7 +16,7 @@ class BankNotificationListenerService : NotificationListenerService() {
   override fun onNotificationPosted(sbn: StatusBarNotification?) {
     if (sbn == null) return
     if (sbn.packageName == packageName) return
-    if (!AutoTrackPrefs.isEnabled(this)) return
+    if (!AutoTrackPrefs.isNotificationEnabled(this)) return
 
     val extras = sbn.notification?.extras ?: return
     val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
