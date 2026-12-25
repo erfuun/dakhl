@@ -200,6 +200,66 @@ class HesabViewModelTest {
       analyticsJob.cancel()
       uiJob.cancel()
     }
+
+  @Test
+  fun excludesLiquidityManagementTransactionsFromTotalsBreakdownAndAnalytics() =
+    runTest(testDispatcher) {
+      val repo = FakeHesabRepository()
+      val month = JalaliYearMonth(1405, 10)
+      val vm =
+        HesabViewModel(
+          repository = repo,
+          initialMonth = month,
+          todayProvider = { JalaliDate(1405, 10, 15) },
+        )
+
+      val uiJob = launch { vm.uiState.collect {} }
+      val analyticsJob = launch { vm.analytics.collect {} }
+      advanceUntilIdle()
+
+      val categories = vm.uiState.value.categories
+      val food = categories.first { it.type == TransactionType.EXPENSE && !it.excludeFromTotals }
+      val salary = categories.first { it.type == TransactionType.INCOME && !it.excludeFromTotals }
+      val liquidityOut =
+        categories.first {
+          it.type == TransactionType.EXPENSE && it.name == "مدیریت نقدینگی" && it.excludeFromTotals
+        }
+      val liquidityIn =
+        categories.first {
+          it.type == TransactionType.INCOME && it.name == "مدیریت نقدینگی" && it.excludeFromTotals
+        }
+      val dayInMonth = JalaliCalendar.toGregorian(1405, 10, 10).toEpochDay()
+
+      assertTrue(vm.saveTransaction(0L, "1000000", TransactionType.INCOME, salary.id, "حقوق", dayInMonth))
+      assertTrue(vm.saveTransaction(0L, "200000", TransactionType.EXPENSE, food.id, "ناهار", dayInMonth))
+      // Internal account transfer: withdraw 5,000,000 Toman and deposit 5,000,000 Toman
+      assertTrue(
+        vm.saveTransaction(0L, "5000000", TransactionType.EXPENSE, liquidityOut.id, "انتقال به بلو", dayInMonth)
+      )
+      assertTrue(
+        vm.saveTransaction(0L, "5000000", TransactionType.INCOME, liquidityIn.id, "واریز از ملت", dayInMonth)
+      )
+      advanceUntilIdle()
+
+      val state = vm.uiState.value
+      // All 4 transactions are still visible in the list
+      assertEquals(4, state.transactions.size)
+      // Totals and breakdown ONLY count the real income/expense
+      assertEquals(10_000_000L, state.totalIncomeRial)
+      assertEquals(2_000_000L, state.totalExpenseRial)
+      assertEquals(8_000_000L, state.balanceRial)
+      assertEquals(1, state.expenseBreakdown.size)
+      assertEquals(food.id, state.expenseBreakdown.first().category.id)
+
+      val analytics = vm.analytics.value
+      assertEquals(10_000_000L, analytics.incomeRial)
+      assertEquals(2_000_000L, analytics.expenseRial)
+      assertEquals(1, analytics.expenseCount)
+      assertEquals(1, analytics.incomeCount)
+
+      analyticsJob.cancel()
+      uiJob.cancel()
+    }
 }
 
 private class FakeHesabRepository : HesabRepository {

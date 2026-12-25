@@ -12,4 +12,5 @@ data class CategoryEntity(
   val iconKey: String,
   val colorHex: Long,
   val isDefault: Boolean = false,
+  val excludeFromTotals: Boolean = false,
 )

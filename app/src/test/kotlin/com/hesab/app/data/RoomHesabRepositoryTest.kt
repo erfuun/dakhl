@@ -429,6 +429,9 @@ private class InMemoryHesabDao : HesabDao {
   override suspend fun getCategoriesByType(type: TransactionType): List<CategoryEntity> =
     categories.value.filter { it.type == type }
 
+  override suspend fun getExcludedCategoryIds(): List<Long> =
+    categories.value.filter { it.excludeFromTotals }.map { it.id }
+
   override fun observeLoansWithInstallments(): Flow<List<LoanWithInstallments>> =
     MutableStateFlow(emptyList())
 

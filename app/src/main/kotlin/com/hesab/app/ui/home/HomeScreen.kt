@@ -707,7 +707,13 @@ private fun AppleTransactionRow(
 ) {
   val colors = AppleTheme.colors
   val isIncome = item.transaction.type == TransactionType.INCOME
-  val amountColor = if (isIncome) colors.systemGreen else colors.label
+  val isExcluded = item.category.excludeFromTotals
+  val amountColor =
+    when {
+      isExcluded -> colors.secondaryLabel
+      isIncome -> colors.systemGreen
+      else -> colors.label
+    }
   val signedAmount =
     if (isIncome) item.transaction.amountRial else -item.transaction.amountRial
   val jalaliDate = JalaliCalendar.fromGregorian(LocalDate.ofEpochDay(item.transaction.epochDay))
@@ -756,7 +762,8 @@ private fun AppleTransactionRow(
           noteText.isNotEmpty() -> noteText
           else -> null
         }
-      val subtitle = if (detailPart != null) "$detailPart • $dateAndTime" else dateAndTime
+      val baseSubtitle = if (detailPart != null) "$detailPart • $dateAndTime" else dateAndTime
+      val subtitle = if (isExcluded) "بدون محاسبه در جمع • $baseSubtitle" else baseSubtitle
       Text(
         text = subtitle,
         style = MaterialTheme.typography.bodySmall,
