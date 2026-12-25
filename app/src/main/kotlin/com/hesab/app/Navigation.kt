@@ -26,6 +26,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
+import com.hesab.app.analytics.ReportPrefs
 import com.hesab.app.ui.HesabViewModel
 import com.hesab.app.ui.analytics.AnalyticsScreen
 import com.hesab.app.ui.categories.CategoriesScreen
@@ -37,7 +38,14 @@ import com.hesab.app.ui.theme.AppleTheme
 fun MainNavigation() {
   val context = LocalContext.current
   val app = context.applicationContext as HesabApplication
-  val viewModel: HesabViewModel = viewModel(factory = HesabViewModel.factory(app.repository))
+  val viewModel: HesabViewModel =
+    viewModel(
+      factory =
+        HesabViewModel.factory(
+          repository = app.repository,
+          initialMonthStartDay = ReportPrefs.getMonthStartDay(context),
+        )
+    )
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val analytics by viewModel.analytics.collectAsStateWithLifecycle()
   val loans by viewModel.loans.collectAsStateWithLifecycle()
@@ -83,8 +91,13 @@ fun MainNavigation() {
                 analytics = analytics,
                 currencyUnit = uiState.currencyUnit,
                 onBack = { backStack.removeLastOrNull() },
-                onPreviousMonth = viewModel::previousMonth,
-                onNextMonth = viewModel::nextMonth,
+                onPreviousPeriod = viewModel::previousReportPeriod,
+                onNextPeriod = viewModel::nextReportPeriod,
+                onSelectPeriodType = viewModel::setReportPeriodType,
+                onSelectMonthStartDay = { day ->
+                  ReportPrefs.setMonthStartDay(context, day)
+                  viewModel.setMonthStartDay(day)
+                },
                 onToggleCurrency = viewModel::toggleCurrencyUnit,
               )
             }

@@ -30,4 +30,5 @@ data class TransactionEntity(
   val smsHash: String? = null,
   val bankName: String? = null,
   val smsSender: String? = null,
+  val excludeFromTotals: Boolean? = null,
 )

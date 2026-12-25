@@ -8,10 +8,16 @@ import com.hesab.app.util.JalaliCalendar
 import com.hesab.app.util.JalaliDate
 import com.hesab.app.util.JalaliYearMonth
 import com.hesab.app.util.toPersianDigits
+import java.time.DayOfWeek
 import java.time.LocalDate
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+
+enum class ReportPeriodType(val persianLabel: String) {
+  MONTHLY("ماهانه"),
+  WEEKLY("هفتگی"),
+}
 
 enum class ForecastConfidence {
   NONE,
@@ -29,6 +35,8 @@ enum class ForecastTrend {
 data class DailyExpensePoint(
   val dayOfMonth: Int,
   val amountRial: Long,
+  val epochDay: Long = 0L,
+  val label: String = "",
 )
 
 data class MonthTrendPoint(
@@ -83,35 +91,124 @@ data class MonthlyAnalytics(
   val monthlyTrend: List<MonthTrendPoint>,
   val nextMonthForecast: NextMonthForecast,
   val insights: List<String>,
+  val periodType: ReportPeriodType = ReportPeriodType.MONTHLY,
+  val monthStartDay: Int = 1,
+  val periodStartEpochDay: Long = selectedMonth.epochDayRange().first,
+  val periodEndEpochDay: Long = selectedMonth.epochDayRange().second,
+  val periodLabel: String = selectedMonth.format(),
+  val periodTransactions: List<TransactionWithCategory> = emptyList(),
 )
 
 object MonthlyAnalyticsEngine {
   const val HISTORY_MONTHS: Int = 6
 
-  fun historyWindowRange(selectedMonth: JalaliYearMonth): Pair<Long, Long> {
+  fun monthlyPeriodRange(anchorMonth: JalaliYearMonth, startDay: Int): Pair<Long, Long> {
+    val safeStart = startDay.coerceIn(1, 29)
+    if (safeStart == 1) return anchorMonth.epochDayRange()
+    val startLen = JalaliCalendar.monthLength(anchorMonth.year, anchorMonth.month)
+    val start =
+      JalaliCalendar.toGregorian(
+          anchorMonth.year,
+          anchorMonth.month,
+          safeStart.coerceAtMost(startLen),
+        )
+        .toEpochDay()
+    val next = anchorMonth.next()
+    val nextLen = JalaliCalendar.monthLength(next.year, next.month)
+    val end =
+      JalaliCalendar.toGregorian(next.year, next.month, (safeStart - 1).coerceAtMost(nextLen))
+        .toEpochDay()
+    return start to end
+  }
+
+  fun weeklyPeriodRange(anchorEpochDay: Long): Pair<Long, Long> {
+    val date = LocalDate.ofEpochDay(anchorEpochDay)
+    val daysSinceSaturday =
+      when (date.dayOfWeek) {
+        DayOfWeek.SATURDAY -> 0L
+        DayOfWeek.SUNDAY -> 1L
+        DayOfWeek.MONDAY -> 2L
+        DayOfWeek.TUESDAY -> 3L
+        DayOfWeek.WEDNESDAY -> 4L
+        DayOfWeek.THURSDAY -> 5L
+        DayOfWeek.FRIDAY -> 6L
+      }
+    val start = anchorEpochDay - daysSinceSaturday
+    return start to (start + 6L)
+  }
+
+  fun jalaliWeekdayShort(epochDay: Long): String =
+    when (LocalDate.ofEpochDay(epochDay).dayOfWeek) {
+      DayOfWeek.SATURDAY -> "شنبه"
+      DayOfWeek.SUNDAY -> "۱شنبه"
+      DayOfWeek.MONDAY -> "۲شنبه"
+      DayOfWeek.TUESDAY -> "۳شنبه"
+      DayOfWeek.WEDNESDAY -> "۴شنبه"
+      DayOfWeek.THURSDAY -> "۵شنبه"
+      DayOfWeek.FRIDAY -> "جمعه"
+    }
+
+  fun historyWindowRange(
+    selectedMonth: JalaliYearMonth,
+    periodType: ReportPeriodType = ReportPeriodType.MONTHLY,
+    monthStartDay: Int = 1,
+    weekAnchorEpochDay: Long? = null,
+  ): Pair<Long, Long> {
     val firstMonth = selectedMonth.minusMonths(HISTORY_MONTHS - 1)
-    val (startEpochDay, _) = firstMonth.epochDayRange()
-    val (_, endEpochDay) = selectedMonth.epochDayRange()
-    return startEpochDay to endEpochDay
+    val (monthHistoryStart, _) = monthlyPeriodRange(firstMonth, monthStartDay)
+    val (_, monthHistoryEnd) = monthlyPeriodRange(selectedMonth, monthStartDay)
+    if (periodType == ReportPeriodType.WEEKLY && weekAnchorEpochDay != null) {
+      val (weekStart, weekEnd) = weeklyPeriodRange(weekAnchorEpochDay)
+      val prevWeekStart = weekStart - 7L
+      return minOf(monthHistoryStart, prevWeekStart) to maxOf(monthHistoryEnd, weekEnd)
+    }
+    return monthHistoryStart to monthHistoryEnd
   }
 
   fun compute(
     selectedMonth: JalaliYearMonth,
     today: JalaliDate,
     windowTransactions: List<TransactionWithCategory>,
+    periodType: ReportPeriodType = ReportPeriodType.MONTHLY,
+    monthStartDay: Int = 1,
+    weekAnchorEpochDay: Long? = null,
   ): MonthlyAnalytics {
-    val countableTransactions = windowTransactions.filterNot { it.category.excludeFromTotals }
+    val safeStartDay = monthStartDay.coerceIn(1, 29)
+    val todayEpochDay = today.toLocalDate().toEpochDay()
+    val countableTransactions = windowTransactions.filterNot { it.isExcludedFromTotals }
+
     val windowMonths = (HISTORY_MONTHS - 1 downTo 0).map { selectedMonth.minusMonths(it) }
-    val monthRanges = windowMonths.associateWith { it.epochDayRange() }
+    val monthRanges = windowMonths.associateWith { monthlyPeriodRange(it, safeStartDay) }
     val txsByMonth =
       windowMonths.associateWith { month ->
         val (start, end) = monthRanges.getValue(month)
         countableTransactions.filter { it.transaction.epochDay in start..end }
       }
 
-    val currentTxs = txsByMonth[selectedMonth].orEmpty()
-    val previousMonth = selectedMonth.previous()
-    val previousTxs = txsByMonth[previousMonth].orEmpty()
+    val (periodStart, periodEnd) =
+      if (periodType == ReportPeriodType.WEEKLY) {
+        weeklyPeriodRange(weekAnchorEpochDay ?: todayEpochDay)
+      } else {
+        monthlyPeriodRange(selectedMonth, safeStartDay)
+      }
+
+    val (prevStart, prevEnd) =
+      if (periodType == ReportPeriodType.WEEKLY) {
+        (periodStart - 7L) to (periodEnd - 7L)
+      } else {
+        monthlyPeriodRange(selectedMonth.previous(), safeStartDay)
+      }
+
+    val periodAllTxs =
+      windowTransactions
+        .filter { it.transaction.epochDay in periodStart..periodEnd }
+        .sortedWith(
+          compareByDescending<TransactionWithCategory> { it.transaction.epochDay }
+            .thenByDescending { it.transaction.createdAtMillis }
+        )
+
+    val currentTxs = countableTransactions.filter { it.transaction.epochDay in periodStart..periodEnd }
+    val previousTxs = countableTransactions.filter { it.transaction.epochDay in prevStart..prevEnd }
 
     val incomeTxs = currentTxs.filter { it.transaction.type == TransactionType.INCOME }
     val expenseTxs = currentTxs.filter { it.transaction.type == TransactionType.EXPENSE }
@@ -135,18 +232,15 @@ object MonthlyAnalyticsEngine {
         null
       }
 
-    val totalDaysInMonth = JalaliCalendar.monthLength(selectedMonth.year, selectedMonth.month)
-    val todayMonth = today.toYearMonth()
-    val isCurrentMonth = selectedMonth == todayMonth
-    val isFutureMonth =
-      selectedMonth.year > todayMonth.year ||
-        (selectedMonth.year == todayMonth.year && selectedMonth.month > todayMonth.month)
+    val totalDaysInPeriod = ((periodEnd - periodStart) + 1L).toInt().coerceAtLeast(1)
+    val isCurrentPeriod = todayEpochDay in periodStart..periodEnd
+    val isFuturePeriod = periodStart > todayEpochDay
 
     val elapsedDays =
       when {
-        isFutureMonth -> 0
-        isCurrentMonth -> today.day.coerceIn(1, totalDaysInMonth)
-        else -> totalDaysInMonth
+        isFuturePeriod -> 0
+        isCurrentPeriod -> ((todayEpochDay - periodStart) + 1L).toInt().coerceIn(1, totalDaysInPeriod)
+        else -> totalDaysInPeriod
       }
 
     val dailyAverageExpenseRial =
@@ -157,8 +251,8 @@ object MonthlyAnalyticsEngine {
       }
 
     val projectedMonthEndExpenseRial =
-      if (isCurrentMonth && elapsedDays > 0 && expenseRial > 0L) {
-        (expenseRial.toDouble() / elapsedDays.toDouble() * totalDaysInMonth.toDouble())
+      if (isCurrentPeriod && elapsedDays > 0 && expenseRial > 0L) {
+        (expenseRial.toDouble() / elapsedDays.toDouble() * totalDaysInPeriod.toDouble())
           .roundToLong()
       } else {
         expenseRial
@@ -186,16 +280,27 @@ object MonthlyAnalyticsEngine {
 
     val largestExpense = expenseTxs.maxByOrNull { it.transaction.amountRial }
 
-    val dailyExpenseMap =
+    val dailyExpenseByEpoch =
       expenseTxs
-        .groupBy { tx ->
-          JalaliCalendar.fromGregorian(LocalDate.ofEpochDay(tx.transaction.epochDay)).day
-        }
+        .groupBy { it.transaction.epochDay }
         .mapValues { (_, items) -> items.sumOf { it.transaction.amountRial } }
 
     val dailyExpenses =
-      (1..totalDaysInMonth).map { day ->
-        DailyExpensePoint(dayOfMonth = day, amountRial = dailyExpenseMap[day] ?: 0L)
+      (0 until totalDaysInPeriod).map { offset ->
+        val epoch = periodStart + offset.toLong()
+        val jalali = JalaliCalendar.fromGregorian(LocalDate.ofEpochDay(epoch))
+        val label =
+          if (periodType == ReportPeriodType.WEEKLY) {
+            jalaliWeekdayShort(epoch)
+          } else {
+            jalali.formatShort()
+          }
+        DailyExpensePoint(
+          dayOfMonth = jalali.day,
+          amountRial = dailyExpenseByEpoch[epoch] ?: 0L,
+          epochDay = epoch,
+          label = label,
+        )
       }
 
     val monthlyTrend =
@@ -214,15 +319,31 @@ object MonthlyAnalyticsEngine {
         )
       }
 
+    val todayMonth = today.toYearMonth()
+    val monthlyElapsed =
+      when {
+        selectedMonth == todayMonth -> today.day.coerceIn(1, JalaliCalendar.monthLength(selectedMonth.year, selectedMonth.month))
+        else -> JalaliCalendar.monthLength(selectedMonth.year, selectedMonth.month)
+      }
     val forecast =
       computeNextMonthForecast(
         selectedMonth = selectedMonth,
         todayMonth = todayMonth,
-        elapsedDays = elapsedDays,
-        totalDaysInMonth = totalDaysInMonth,
+        elapsedDays = monthlyElapsed,
+        totalDaysInMonth = JalaliCalendar.monthLength(selectedMonth.year, selectedMonth.month),
         monthlyTrend = monthlyTrend,
         txsByMonth = txsByMonth,
       )
+
+    val startJalali = JalaliCalendar.fromGregorian(LocalDate.ofEpochDay(periodStart))
+    val endJalali = JalaliCalendar.fromGregorian(LocalDate.ofEpochDay(periodEnd))
+    val periodLabel =
+      when {
+        periodType == ReportPeriodType.WEEKLY ->
+          "${startJalali.formatShort()} تا ${endJalali.formatFull()}"
+        safeStartDay == 1 -> selectedMonth.format()
+        else -> "${startJalali.formatShort()} تا ${endJalali.formatFull()}"
+      }
 
     val insights =
       buildInsights(
@@ -233,13 +354,14 @@ object MonthlyAnalyticsEngine {
         expenseChangePercent = expenseChangePercent,
         topCategory = expenseBreakdown.firstOrNull(),
         forecast = forecast,
+        periodType = periodType,
       )
 
     return MonthlyAnalytics(
       selectedMonth = selectedMonth,
-      isCurrentMonth = isCurrentMonth,
+      isCurrentMonth = isCurrentPeriod,
       elapsedDays = elapsedDays,
-      totalDaysInMonth = totalDaysInMonth,
+      totalDaysInMonth = totalDaysInPeriod,
       incomeRial = incomeRial,
       expenseRial = expenseRial,
       balanceRial = balanceRial,
@@ -258,6 +380,12 @@ object MonthlyAnalyticsEngine {
       monthlyTrend = monthlyTrend,
       nextMonthForecast = forecast,
       insights = insights,
+      periodType = periodType,
+      monthStartDay = safeStartDay,
+      periodStartEpochDay = periodStart,
+      periodEndEpochDay = periodEnd,
+      periodLabel = periodLabel,
+      periodTransactions = periodAllTxs,
     )
   }
 
@@ -423,25 +551,30 @@ object MonthlyAnalyticsEngine {
     expenseChangePercent: Int?,
     topCategory: CategoryBreakdown?,
     forecast: NextMonthForecast,
+    periodType: ReportPeriodType = ReportPeriodType.MONTHLY,
   ): List<String> {
     val result = mutableListOf<String>()
+    val periodUnit = if (periodType == ReportPeriodType.WEEKLY) "این هفته" else "این ماه"
+    val prevPeriodUnit = if (periodType == ReportPeriodType.WEEKLY) "هفته قبل" else "ماه قبل"
 
     if (savingsRatePercent != null) {
       if (savingsRatePercent >= 0) {
-        result += "نرخ پس‌انداز این ماه ${toPersianDigits(savingsRatePercent.toString())}٪ است."
+        result += "نرخ پس‌انداز $periodUnit ${toPersianDigits(savingsRatePercent.toString())}٪ است."
       } else {
-        result += "هزینه‌های این ماه از درآمد بیشتر بوده است."
+        result += "هزینه‌های $periodUnit از درآمد بیشتر بوده است."
       }
     } else if (expenseRial > 0L && incomeRial == 0L) {
-      result += "درآمدی برای این ماه ثبت نشده است."
+      result += "درآمدی برای $periodUnit ثبت نشده است."
     }
 
     if (expenseChangePercent != null) {
       val absPct = toPersianDigits(abs(expenseChangePercent).toString())
       when {
-        expenseChangePercent > 3 -> result += "هزینه‌ها نسبت به ماه قبل $absPct٪ افزایش داشته است."
-        expenseChangePercent < -3 -> result += "هزینه‌ها نسبت به ماه قبل $absPct٪ کاهش داشته است."
-        else -> result += "هزینه‌ها تقریباً هم‌سطح ماه قبل بوده است."
+        expenseChangePercent > 3 ->
+          result += "هزینه‌ها نسبت به $prevPeriodUnit $absPct٪ افزایش داشته است."
+        expenseChangePercent < -3 ->
+          result += "هزینه‌ها نسبت به $prevPeriodUnit $absPct٪ کاهش داشته است."
+        else -> result += "هزینه‌ها تقریباً هم‌سطح $prevPeriodUnit بوده است."
       }
     }
 
@@ -450,7 +583,7 @@ object MonthlyAnalyticsEngine {
       result += "بیشترین هزینه مربوط به «${topCategory.category.name}» ($pct٪) بوده است."
     }
 
-    if (forecast.hasEnoughData) {
+    if (periodType == ReportPeriodType.MONTHLY && forecast.hasEnoughData) {
       if (forecast.predictedBalanceRial >= 0L) {
         result += "بر اساس روند اخیر، برای ${forecast.targetMonth.format()} تراز مثبت پیش‌بینی می‌شود."
       } else {
@@ -459,7 +592,7 @@ object MonthlyAnalyticsEngine {
     }
 
     if (result.isEmpty() && balanceRial == 0L) {
-      result += "با ثبت تراکنش‌های این ماه، تحلیل و پیش‌بینی هوشمند اینجا نمایش داده می‌شود."
+      result += "با ثبت تراکنش‌های $periodUnit، تحلیل و گزارش هوشمند اینجا نمایش داده می‌شود."
     }
 
     return result

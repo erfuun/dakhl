@@ -564,7 +564,7 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
     val excludedCategoryIds = dao.getExcludedCategoryIds().toSet()
     val expenses =
       dao.getTransactionsByType(TransactionType.EXPENSE).filterNot {
-        it.categoryId in excludedCategoryIds
+        it.excludeFromTotals ?: (it.categoryId in excludedCategoryIds)
       }
     for (installment in unpaidForLoan) {
       val match =
@@ -595,7 +595,8 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
 
   private suspend fun autoLinkTransactionToMatchingInstallment(tx: TransactionEntity) {
     if (tx.id == 0L || tx.type != TransactionType.EXPENSE) return
-    if (tx.categoryId in dao.getExcludedCategoryIds()) return
+    val isExcluded = tx.excludeFromTotals ?: (tx.categoryId in dao.getExcludedCategoryIds())
+    if (isExcluded) return
     val loansById = dao.getAllLoans().associateBy { it.id }
     if (loansById.isEmpty()) return
 

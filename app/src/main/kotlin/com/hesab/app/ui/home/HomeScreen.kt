@@ -84,7 +84,7 @@ fun HomeScreen(
   onOpenCategories: () -> Unit,
   onOpenAnalytics: () -> Unit,
   onOpenLoans: () -> Unit,
-  onSaveTransaction: (Long, String, TransactionType, Long, String, Long, Long, String?, String?) -> Boolean,
+  onSaveTransaction: (Long, String, TransactionType, Long, String, Long, Long, String?, String?, Boolean?) -> Boolean,
   onDeleteTransaction: (TransactionEntity) -> Unit,
   onShowMessage: (String) -> Unit,
   onSnackbarShown: () -> Unit,
@@ -305,7 +305,7 @@ fun HomeScreen(
       categories = uiState.categories,
       currencyUnit = uiState.currencyUnit,
       onDismiss = { showAddSheet = false },
-      onSave = { id, amount, type, categoryId, note, epochDay, createdAtMillis, bankName, smsHash ->
+      onSave = { id, amount, type, categoryId, note, epochDay, createdAtMillis, bankName, smsHash, excludeFromTotals ->
         val saved =
           onSaveTransaction(
             id,
@@ -317,6 +317,7 @@ fun HomeScreen(
             createdAtMillis,
             bankName,
             smsHash,
+            excludeFromTotals,
           )
         if (saved) showAddSheet = false
         saved
@@ -707,7 +708,7 @@ private fun AppleTransactionRow(
 ) {
   val colors = AppleTheme.colors
   val isIncome = item.transaction.type == TransactionType.INCOME
-  val isExcluded = item.category.excludeFromTotals
+  val isExcluded = item.isExcludedFromTotals
   val amountColor =
     when {
       isExcluded -> colors.secondaryLabel
