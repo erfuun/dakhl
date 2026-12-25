@@ -21,6 +21,23 @@ object BankSmsParser {
   private val OTP_KEYWORDS =
     listOf("رمز پویا", "رمز دوم", "رمز یکبار", "کد تایید", "کد تأیید", "otp", "passcode", "رمز:")
 
+  private val UNPAID_BILL_NOTICE_KEYWORDS =
+    listOf(
+      "صادر شد",
+      "صدور قبض",
+      "مهلت پرداخت",
+      "قابل پرداخت",
+      "صورتحساب",
+      "قبض میان دوره",
+      "قبض میاندوره",
+      "قبض پایان دوره",
+      "بدهی دوره",
+      "سررسید",
+    )
+
+  private val COMPLETED_TX_KEYWORDS =
+    listOf("برداشت", "کسر", "پرداخت شد", "با موفقیت پرداخت", "پرداخت گردید", "واریز")
+
   private val EXPENSE_KEYWORDS =
     listOf(
       "برداشت",
@@ -28,7 +45,7 @@ object BankSmsParser {
       "کسر",
       "پرداخت",
       "شارژ",
-      "قبض",
+      "پرداخت قبض",
       "انتقال از",
       "انتقال وجه",
       "کارت به کارت",
@@ -47,7 +64,42 @@ object BankSmsParser {
     )
 
   private val BALANCE_LINE_KEYWORDS =
-    listOf("مانده", "موجودی", "قابل برداشت", "شماره کارت", "کارت:", "حساب:", "شبا", "تاریخ", "ساعت")
+    listOf(
+      "مانده",
+      "موجودی",
+      "قابل برداشت",
+      "شماره کارت",
+      "کارت:",
+      "حساب:",
+      "شبا",
+      "تاریخ",
+      "ساعت",
+      "شناسه قبض",
+      "شناسه پرداخت",
+      "شماره پیگیری",
+      "کد پیگیری",
+      "مشترک گرامی",
+      "شماره تلفن",
+      "شماره همراه",
+      "شماره موبایل",
+    )
+
+  private val NON_AMOUNT_PREFIX_KEYWORDS =
+    listOf(
+      "شناسه",
+      "پیگیری",
+      "مرجع",
+      "شماره",
+      "تلفن",
+      "موبایل",
+      "همراه",
+      "مشترک",
+      "کارت",
+      "حساب",
+      "کد",
+      "ساعت",
+      "تاریخ",
+    )
 
   private val AMOUNT_LINE_KEYWORDS =
     listOf("مبلغ", "برداشت", "واریز", "خرید", "پرداخت", "کسر", "انتقال", "شارژ", "قبض", "ریال", "تومان", "تومن")
@@ -214,6 +266,12 @@ object BankSmsParser {
       if (!hasStrongTxWord) return null
     }
 
+    // Reject unpaid bill notices / invoice reminders (e.g. "قبض شما صادر شد", "قابل پرداخت")
+    if (UNPAID_BILL_NOTICE_KEYWORDS.any { lowerBody.contains(it) }) {
+      val hasCompletedTxWord = COMPLETED_TX_KEYWORDS.any { lowerBody.contains(it) }
+      if (!hasCompletedTxWord) return null
+    }
+
     val type = detectTransactionType(lowerBody) ?: return null
     val amountRial = extractAmountRial(normalizedBody) ?: return null
     if (amountRial < 1_000L) return null
@@ -222,7 +280,7 @@ object BankSmsParser {
     val suggestedCategory = guessCategoryName(lowerBody, type)
     val note = if (bankName != null) "$bankName • پیامک خودکار" else "پیامک بانکی خودکار"
     val epochDay = Instant.ofEpochMilli(timestampMillis).atZone(zoneId).toLocalDate().toEpochDay()
-    val hash = computeHash(normalizedSender, timestampMillis / 60_000L, amountRial, type)
+    val hash = computeHash(bankName ?: normalizedSender, timestampMillis / 60_000L, amountRial, type)
 
     return ParsedBankSms(
       amountRial = amountRial,
@@ -313,26 +371,81 @@ object BankSmsParser {
         .minOrNull()
     val candidateText = if (cutIndex != null) line.substring(0, cutIndex) else line
 
-    val matches = NUMBER_REGEX.findAll(candidateText)
+    val matches = NUMBER_REGEX.findAll(candidateText).toList()
+    var fallbackAmount: Long? = null
+
     for (match in matches) {
       val rawNumber = match.groupValues[2]
       val digitsOnly = normalizeDigits(rawNumber)
-      // Skip 16-digit card numbers, 10+ digit account numbers without separators, or 4-digit Jalali years (1390..1499)
       val hasSeparator = rawNumber.contains(',') || rawNumber.contains('٬') || rawNumber.contains('.')
-      if (!hasSeparator && digitsOnly.length == 4 && digitsOnly.startsWith("14")) continue
-      if (!hasSeparator && digitsOnly.length == 4 && digitsOnly.startsWith("13")) continue
-      if (!hasSeparator && digitsOnly.length >= 11) continue
+
+      val trailingWindow =
+        candidateText.substring(
+          (match.range.last + 1).coerceAtMost(candidateText.length),
+          (match.range.last + 14).coerceAtMost(candidateText.length),
+        )
+      val hasImmediateCurrency =
+        trailingWindow.contains("ریال") ||
+          trailingWindow.contains("تومان") ||
+          trailingWindow.contains("تومن")
+
+      // Skip phone numbers, years, card/account numbers, and bill/tracking IDs
+      if (!hasSeparator) {
+        if (digitsOnly.startsWith("0")) continue
+        if (digitsOnly.length == 4 && (digitsOnly.startsWith("14") || digitsOnly.startsWith("13"))) {
+          continue
+        }
+        // Iranian mobile numbers without leading 0 (e.g. 913476502 / 9134765021) or +989...
+        if (
+          !hasImmediateCurrency &&
+            ((digitsOnly.length in 9..10 && digitsOnly.startsWith("9")) ||
+              (digitsOnly.length >= 11 && digitsOnly.startsWith("989")))
+        ) {
+          continue
+        }
+        if (digitsOnly.length >= 10 && !hasImmediateCurrency) continue
+
+        val prefixWindow =
+          candidateText.substring((match.range.first - 24).coerceAtLeast(0), match.range.first)
+        if (!hasImmediateCurrency && isPrecededByNonAmountLabel(prefixWindow)) {
+          continue
+        }
+      }
 
       val value = digitsOnly.toLongOrNull() ?: continue
       if (value < 100L) continue
 
       val lineIsToman =
-        candidateText.contains("تومان") ||
-          candidateText.contains("تومن") ||
-          (defaultToman && !candidateText.contains("ریال"))
-      return if (lineIsToman) value * 10L else value
+        trailingWindow.contains("تومان") ||
+          trailingWindow.contains("تومن") ||
+          (!trailingWindow.contains("ریال") &&
+            (candidateText.contains("تومان") ||
+              candidateText.contains("تومن") ||
+              (defaultToman && !candidateText.contains("ریال"))))
+      val amountRial = if (lineIsToman) value * 10L else value
+
+      // Prefer numbers explicitly formatted with separators or an immediate currency unit
+      if (hasSeparator || hasImmediateCurrency) {
+        return amountRial
+      }
+      if (fallbackAmount == null) {
+        fallbackAmount = amountRial
+      }
     }
-    return null
+    return fallbackAmount
+  }
+
+  private fun isPrecededByNonAmountLabel(prefixWindow: String): Boolean {
+    val lastNonAmountIdx =
+      NON_AMOUNT_PREFIX_KEYWORDS.mapNotNull { kw ->
+          prefixWindow.lastIndexOf(kw).takeIf { it >= 0 }
+        }
+        .maxOrNull() ?: return false
+    val lastAmountIdx =
+      listOf("مبلغ", "برداشت", "واریز", "خرید", "پرداخت", "کسر", "بابت")
+        .mapNotNull { kw -> prefixWindow.lastIndexOf(kw).takeIf { it >= 0 } }
+        .maxOrNull() ?: -1
+    return lastNonAmountIdx > lastAmountIdx
   }
 
   private fun detectBankName(normalizedSender: String, lowerBody: String): String? {
