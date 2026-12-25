@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
@@ -82,6 +83,7 @@ fun HomeScreen(
   onToggleCurrency: () -> Unit,
   onOpenCategories: () -> Unit,
   onOpenAnalytics: () -> Unit,
+  onOpenLoans: () -> Unit,
   onSaveTransaction: (Long, String, TransactionType, Long, String, Long, Long, String?, String?) -> Boolean,
   onDeleteTransaction: (TransactionEntity) -> Unit,
   onShowMessage: (String) -> Unit,
@@ -132,6 +134,7 @@ fun HomeScreen(
             onToggleCurrency = onToggleCurrency,
             onOpenAutoTrack = { showAutoTrackSheet = true },
             onOpenAnalytics = onOpenAnalytics,
+            onOpenLoans = onOpenLoans,
             onOpenCategories = onOpenCategories,
           )
         }
@@ -352,6 +355,7 @@ private fun AppleHomeHeader(
   onToggleCurrency: () -> Unit,
   onOpenAutoTrack: () -> Unit,
   onOpenAnalytics: () -> Unit,
+  onOpenLoans: () -> Unit,
   onOpenCategories: () -> Unit,
 ) {
   val colors = AppleTheme.colors
@@ -404,6 +408,20 @@ private fun AppleHomeHeader(
                   .background(colors.systemGreen)
             )
           }
+        }
+      }
+      Surface(
+        onClick = onOpenLoans,
+        shape = CircleShape,
+        color = colors.cardBackground,
+        contentColor = colors.systemBlue,
+      ) {
+        Box(modifier = Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+          Icon(
+            imageVector = Icons.Rounded.AccountBalance,
+            contentDescription = "وام و اقساط",
+            modifier = Modifier.size(19.dp),
+          )
         }
       }
       Surface(

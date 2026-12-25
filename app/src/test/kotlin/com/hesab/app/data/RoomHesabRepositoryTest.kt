@@ -3,10 +3,14 @@ package com.hesab.app.data
 import com.hesab.app.data.local.CategoryEntity
 import com.hesab.app.data.local.DefaultCategories
 import com.hesab.app.data.local.HesabDao
+import com.hesab.app.data.local.LoanEntity
+import com.hesab.app.data.local.LoanInstallmentEntity
+import com.hesab.app.data.local.LoanWithInstallments
 import com.hesab.app.data.local.TransactionEntity
 import com.hesab.app.data.local.TransactionWithCategory
 import com.hesab.app.data.model.TransactionType
 import com.hesab.app.sms.ParsedBankSms
+import com.hesab.app.util.JalaliCalendar
 import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -259,13 +263,115 @@ class RoomHesabRepositoryTest {
     assertEquals("بلوبانک", addedTx.bankName)
     assertEquals("blubank", addedTx.smsSender)
   }
+
+  @Test
+  fun loanInstallmentsAutoMatchAndPreventDuplicatesAcrossManualAndSms() = runTest {
+    val dao = InMemoryHesabDao()
+    val repo = RoomHesabRepository(dao)
+    repo.ensureDefaultCategories()
+    val expenseCatId = dao.getCategoriesByType(TransactionType.EXPENSE).first().id
+
+    val month1Day = JalaliCalendar.toGregorian(1405, 1, 10).toEpochDay()
+    val month2Day = JalaliCalendar.toGregorian(1405, 2, 10).toEpochDay()
+    val month3Day = JalaliCalendar.toGregorian(1405, 3, 10).toEpochDay()
+
+    // Month 1 bank SMS already arrived before the loan was created
+    val month1SmsTs = 1_798_000_000_000L
+    assertTrue(
+      repo.saveParsedSmsTransaction(
+        ParsedBankSms(
+          amountRial = 20_000_000L,
+          type = TransactionType.EXPENSE,
+          suggestedCategoryName = "سایر هزینه‌ها",
+          note = "بانک ملت • پیامک خودکار",
+          epochDay = JalaliCalendar.toGregorian(1405, 1, 12).toEpochDay(),
+          smsHash = "loan-m1-sms",
+          bankName = "بانک ملت",
+          timestampMillis = month1SmsTs,
+          sender = "200040",
+        )
+      )
+    )
+
+    // Create 3-month loan
+    val loanId =
+      repo.saveLoan(
+        LoanEntity(
+          title = "وام قرض‌الحسنه",
+          monthlyAmountRial = 20_000_000L,
+          startEpochDay = month1Day,
+          endEpochDay = month3Day,
+          categoryId = expenseCatId,
+          bankName = "بانک ملت",
+        )
+      )
+
+    val initialInstallments = dao.getInstallmentsForLoan(loanId)
+    assertEquals(3, initialInstallments.size)
+    // Month 1 auto-matched the pre-existing SMS transaction!
+    assertTrue(initialInstallments[0].isPaid)
+    assertFalse(initialInstallments[1].isPaid)
+    assertFalse(initialInstallments[2].isPaid)
+    assertEquals(1, dao.allTransactions().size)
+
+    // Month 2: user manually marks installment paid FIRST (creates 1 transaction)
+    assertTrue(repo.markInstallmentPaid(initialInstallments[1].id))
+    assertEquals(2, dao.allTransactions().size)
+    assertTrue(dao.getInstallmentsForLoan(loanId)[1].isPaid)
+
+    // Later in Month 2, the bank SMS arrives with exact amount & bank -> must NOT create a duplicate!
+    val month2SmsTs = month1SmsTs + 30L * 24L * 60L * 60L * 1000L
+    assertFalse(
+      repo.saveParsedSmsTransaction(
+        ParsedBankSms(
+          amountRial = 20_000_000L,
+          type = TransactionType.EXPENSE,
+          suggestedCategoryName = "سایر هزینه‌ها",
+          note = "بانک ملت • پیامک خودکار",
+          epochDay = JalaliCalendar.toGregorian(1405, 2, 11).toEpochDay(),
+          smsHash = "loan-m2-sms",
+          bankName = "بانک ملت",
+          timestampMillis = month2SmsTs,
+          sender = "200040",
+        )
+      )
+    )
+    // Still only 2 transactions total, and Month 2 tx now carries the SMS hash!
+    assertEquals(2, dao.allTransactions().size)
+    assertTrue(dao.allTransactions().any { it.smsHash == "loan-m2-sms" })
+
+    // Month 3: bank SMS arrives -> auto-marks Month 3 installment as Paid!
+    val month3SmsTs = month2SmsTs + 31L * 24L * 60L * 60L * 1000L
+    assertTrue(
+      repo.saveParsedSmsTransaction(
+        ParsedBankSms(
+          amountRial = 20_000_000L,
+          type = TransactionType.EXPENSE,
+          suggestedCategoryName = "سایر هزینه‌ها",
+          note = "بانک ملت • پیامک خودکار",
+          epochDay = month3Day,
+          smsHash = "loan-m3-sms",
+          bankName = "بانک ملت",
+          timestampMillis = month3SmsTs,
+          sender = "200040",
+        )
+      )
+    )
+    val finalInstallments = dao.getInstallmentsForLoan(loanId)
+    assertTrue(finalInstallments.all { it.isPaid })
+    assertEquals(3, dao.allTransactions().size)
+  }
 }
 
 private class InMemoryHesabDao : HesabDao {
   private val categories = MutableStateFlow<List<CategoryEntity>>(emptyList())
   private val transactions = MutableStateFlow<List<TransactionEntity>>(emptyList())
+  private val loans = MutableStateFlow<List<LoanEntity>>(emptyList())
+  private val installments = MutableStateFlow<List<LoanInstallmentEntity>>(emptyList())
   private var nextCategoryId = 1L
   private var nextTxId = 1L
+  private var nextLoanId = 1L
+  private var nextInstallmentId = 1L
 
   fun clearTransactions() {
     transactions.value = emptyList()
@@ -288,6 +394,9 @@ private class InMemoryHesabDao : HesabDao {
   override suspend fun countTransactionsForCategory(categoryId: Long): Int =
     transactions.value.count { it.categoryId == categoryId }
 
+  override suspend fun countLoansForCategory(categoryId: Long): Int =
+    loans.value.count { it.categoryId == categoryId }
+
   override suspend fun countBySmsHash(smsHash: String): Int =
     transactions.value.count { it.smsHash == smsHash }
 
@@ -309,6 +418,9 @@ private class InMemoryHesabDao : HesabDao {
   override suspend fun getAutoTrackedTransactions(): List<TransactionEntity> =
     transactions.value.filter { it.smsHash != null }.sortedByDescending { it.createdAtMillis }
 
+  override suspend fun getTransactionsByType(type: TransactionType): List<TransactionEntity> =
+    transactions.value.filter { it.type == type }.sortedBy { it.epochDay }
+
   override suspend fun deleteTransactionsByIds(ids: List<Long>) {
     val idSet = ids.toSet()
     transactions.value = transactions.value.filterNot { it.id in idSet }
@@ -316,6 +428,61 @@ private class InMemoryHesabDao : HesabDao {
 
   override suspend fun getCategoriesByType(type: TransactionType): List<CategoryEntity> =
     categories.value.filter { it.type == type }
+
+  override fun observeLoansWithInstallments(): Flow<List<LoanWithInstallments>> =
+    MutableStateFlow(emptyList())
+
+  override suspend fun getAllLoans(): List<LoanEntity> = loans.value
+
+  override suspend fun getLoanById(loanId: Long): LoanEntity? =
+    loans.value.firstOrNull { it.id == loanId }
+
+  override suspend fun getInstallmentsForLoan(loanId: Long): List<LoanInstallmentEntity> =
+    installments.value.filter { it.loanId == loanId }.sortedBy { it.installmentNumber }
+
+  override suspend fun getAllInstallments(): List<LoanInstallmentEntity> = installments.value
+
+  override suspend fun getInstallmentById(installmentId: Long): LoanInstallmentEntity? =
+    installments.value.firstOrNull { it.id == installmentId }
+
+  override suspend fun getInstallmentByLinkedTransactionId(
+    transactionId: Long
+  ): LoanInstallmentEntity? =
+    installments.value.firstOrNull { it.linkedTransactionId == transactionId }
+
+  override suspend fun insertLoan(loan: LoanEntity): Long {
+    val id = if (loan.id == 0L) nextLoanId++ else loan.id
+    loans.value = loans.value + loan.copy(id = id)
+    return id
+  }
+
+  override suspend fun updateLoan(loan: LoanEntity) {
+    loans.value = loans.value.map { if (it.id == loan.id) loan else it }
+  }
+
+  override suspend fun deleteLoan(loan: LoanEntity) {
+    loans.value = loans.value.filterNot { it.id == loan.id }
+    installments.value = installments.value.filterNot { it.loanId == loan.id }
+  }
+
+  override suspend fun insertInstallments(installments: List<LoanInstallmentEntity>) {
+    val inserted =
+      installments.map { inst ->
+        val id = if (inst.id == 0L) nextInstallmentId++ else inst.id
+        inst.copy(id = id)
+      }
+    this.installments.value = this.installments.value + inserted
+  }
+
+  override suspend fun updateInstallment(installment: LoanInstallmentEntity) {
+    installments.value =
+      installments.value.map { if (it.id == installment.id) installment else it }
+  }
+
+  override suspend fun deleteInstallmentsByIds(ids: List<Long>) {
+    val idSet = ids.toSet()
+    installments.value = installments.value.filterNot { it.id in idSet }
+  }
 
   override suspend fun insertTransaction(transaction: TransactionEntity): Long {
     val id = if (transaction.id == 0L) nextTxId++ else transaction.id

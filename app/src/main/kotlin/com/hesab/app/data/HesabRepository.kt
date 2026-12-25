@@ -3,11 +3,15 @@ package com.hesab.app.data
 import com.hesab.app.data.local.CategoryEntity
 import com.hesab.app.data.local.DefaultCategories
 import com.hesab.app.data.local.HesabDao
+import com.hesab.app.data.local.LoanEntity
+import com.hesab.app.data.local.LoanInstallmentEntity
+import com.hesab.app.data.local.LoanWithInstallments
 import com.hesab.app.data.local.TransactionEntity
 import com.hesab.app.data.local.TransactionWithCategory
 import com.hesab.app.data.model.TransactionType
 import com.hesab.app.sms.BankSmsParser
 import com.hesab.app.sms.ParsedBankSms
+import com.hesab.app.util.toPersianDigits
 import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.sync.Mutex
@@ -66,6 +70,16 @@ interface HesabRepository {
   suspend fun updateCategory(category: CategoryEntity)
 
   suspend fun deleteCategory(category: CategoryEntity): DeleteCategoryResult
+
+  fun observeLoans(): Flow<List<LoanWithInstallments>>
+
+  suspend fun saveLoan(loan: LoanEntity): Long
+
+  suspend fun deleteLoan(loan: LoanEntity)
+
+  suspend fun markInstallmentPaid(installmentId: Long): Boolean
+
+  suspend fun unmarkInstallmentPaid(installmentId: Long)
 }
 
 class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
@@ -87,7 +101,11 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
 
   override suspend fun saveTransaction(transaction: TransactionEntity) {
     if (transaction.id == 0L) {
-      dao.insertTransaction(transaction)
+      val insertedId = dao.insertTransaction(transaction)
+      val saved = transaction.copy(id = insertedId)
+      if (saved.type == TransactionType.EXPENSE) {
+        smsImportMutex.withLock { autoLinkTransactionToMatchingInstallment(saved) }
+      }
     } else {
       val toSave =
         if (transaction.smsSender == null && transaction.smsHash != null) {
@@ -115,12 +133,15 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
       ) {
         return@withLock false
       }
+      if (tryMergeSmsIntoPaidLoanTransaction(parsed)) {
+        return@withLock false
+      }
       val categories = dao.getCategoriesByType(parsed.type)
       val matched =
         categories.firstOrNull { it.name == parsed.suggestedCategoryName }
           ?: categories.firstOrNull()
           ?: return@withLock false
-      dao.insertTransaction(
+      val entity =
         TransactionEntity(
           amountRial = parsed.amountRial,
           type = parsed.type,
@@ -132,7 +153,10 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
           bankName = parsed.bankName,
           smsSender = parsed.sender,
         )
-      )
+      val insertedId = dao.insertTransaction(entity)
+      if (parsed.type == TransactionType.EXPENSE) {
+        autoLinkTransactionToMatchingInstallment(entity.copy(id = insertedId))
+      }
       true
     }
 
@@ -297,8 +321,11 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
         ) {
           continue
         }
+        if (tryMergeSmsIntoPaidLoanTransaction(parsed)) {
+          continue
+        }
         val categoryId = resolveCategoryId(parsed) ?: continue
-        dao.insertTransaction(
+        val entity =
           TransactionEntity(
             amountRial = parsed.amountRial,
             type = parsed.type,
@@ -310,7 +337,10 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
             bankName = parsed.bankName,
             smsSender = parsed.sender,
           )
-        )
+        val insertedId = dao.insertTransaction(entity)
+        if (parsed.type == TransactionType.EXPENSE) {
+          autoLinkTransactionToMatchingInstallment(entity.copy(id = insertedId))
+        }
         addedCount++
       }
 
@@ -335,13 +365,16 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
       trimmed.endsWith("• پیامک خودکار")
   }
 
-  companion object {
-    private const val DUPLICATE_WINDOW_MILLIS = 5 * 60_000L
-    private const val REJECTED_TIMESTAMP_WINDOW_MILLIS = 15_000L
-  }
-
   override suspend fun deleteTransaction(transaction: TransactionEntity) {
-    dao.deleteTransaction(transaction)
+    smsImportMutex.withLock {
+      val linked = dao.getInstallmentByLinkedTransactionId(transaction.id)
+      if (linked != null) {
+        dao.updateInstallment(
+          linked.copy(isPaid = false, paidAtMillis = null, linkedTransactionId = null)
+        )
+      }
+      dao.deleteTransaction(transaction)
+    }
   }
 
   override suspend fun addCategory(
@@ -365,11 +398,275 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
   }
 
   override suspend fun deleteCategory(category: CategoryEntity): DeleteCategoryResult {
-    val count = dao.countTransactionsForCategory(category.id)
-    if (count > 0) return DeleteCategoryResult.HasTransactions
+    val txCount = dao.countTransactionsForCategory(category.id)
+    val loanCount = dao.countLoansForCategory(category.id)
+    if (txCount > 0 || loanCount > 0) return DeleteCategoryResult.HasTransactions
     val sameTypeCategories = dao.getCategoriesByType(category.type)
     if (sameTypeCategories.size <= 1) return DeleteCategoryResult.LastCategoryOfType
     dao.deleteCategory(category)
     return DeleteCategoryResult.Deleted
+  }
+
+  override fun observeLoans(): Flow<List<LoanWithInstallments>> = dao.observeLoansWithInstallments()
+
+  override suspend fun saveLoan(loan: LoanEntity): Long =
+    smsImportMutex.withLock {
+      ensureDefaultCategories()
+      val cleaned =
+        loan.copy(
+          title = loan.title.trim(),
+          bankName = loan.bankName?.trim()?.takeIf { it.isNotEmpty() },
+          note = loan.note.trim(),
+        )
+      val loanId =
+        if (cleaned.id == 0L) {
+          dao.insertLoan(cleaned)
+        } else {
+          dao.updateLoan(cleaned)
+          cleaned.id
+        }
+      val savedLoan = cleaned.copy(id = loanId)
+      val schedule =
+        LoanScheduleEngine.generateSchedule(savedLoan.startEpochDay, savedLoan.endEpochDay)
+      val existingInstallments = dao.getInstallmentsForLoan(loanId)
+      val existingByYearMonth =
+        existingInstallments.associateBy { it.jalaliYear to it.jalaliMonth }
+      val keptIds = mutableSetOf<Long>()
+      val toInsert = mutableListOf<LoanInstallmentEntity>()
+
+      for (item in schedule) {
+        val prev = existingByYearMonth[item.jalaliYear to item.jalaliMonth]
+        if (prev != null) {
+          keptIds += prev.id
+          val updated =
+            prev.copy(
+              installmentNumber = item.installmentNumber,
+              dueEpochDay = item.dueEpochDay,
+              amountRial = savedLoan.monthlyAmountRial,
+            )
+          if (updated != prev) {
+            dao.updateInstallment(updated)
+          }
+        } else {
+          toInsert +=
+            LoanInstallmentEntity(
+              loanId = loanId,
+              installmentNumber = item.installmentNumber,
+              jalaliYear = item.jalaliYear,
+              jalaliMonth = item.jalaliMonth,
+              dueEpochDay = item.dueEpochDay,
+              amountRial = savedLoan.monthlyAmountRial,
+            )
+        }
+      }
+
+      val toDeleteIds = existingInstallments.map { it.id }.filter { it !in keptIds }
+      if (toDeleteIds.isNotEmpty()) {
+        dao.deleteInstallmentsByIds(toDeleteIds)
+      }
+      if (toInsert.isNotEmpty()) {
+        dao.insertInstallments(toInsert)
+      }
+
+      autoMatchExistingTransactionsForLoan(savedLoan)
+      loanId
+    }
+
+  override suspend fun deleteLoan(loan: LoanEntity) {
+    smsImportMutex.withLock { dao.deleteLoan(loan) }
+  }
+
+  override suspend fun markInstallmentPaid(installmentId: Long): Boolean =
+    smsImportMutex.withLock {
+      val installment = dao.getInstallmentById(installmentId) ?: return@withLock false
+      if (installment.isPaid) return@withLock false
+      val loan = dao.getLoanById(installment.loanId) ?: return@withLock false
+
+      val alreadyLinkedTxIds =
+        dao.getAllInstallments().mapNotNull { it.linkedTransactionId }.toSet()
+      val matchingExistingTx =
+        dao.getTransactionsByType(TransactionType.EXPENSE).firstOrNull { tx ->
+          tx.id !in alreadyLinkedTxIds &&
+            LoanScheduleEngine.matchesTransaction(
+              loan = loan,
+              installment = installment,
+              txType = tx.type,
+              txAmountRial = tx.amountRial,
+              txEpochDay = tx.epochDay,
+              txBankName = tx.bankName,
+              txNote = tx.note,
+            )
+        }
+
+      if (matchingExistingTx != null) {
+        dao.updateInstallment(
+          installment.copy(
+            isPaid = true,
+            paidAtMillis = matchingExistingTx.createdAtMillis,
+            linkedTransactionId = matchingExistingTx.id,
+          )
+        )
+        return@withLock true
+      }
+
+      val now = System.currentTimeMillis()
+      val newTxId =
+        dao.insertTransaction(
+          TransactionEntity(
+            amountRial = installment.amountRial,
+            type = TransactionType.EXPENSE,
+            categoryId = loan.categoryId,
+            note = formatManualLoanPaymentNote(loan.title, installment.installmentNumber),
+            epochDay = installment.dueEpochDay,
+            createdAtMillis = now,
+            smsHash = null,
+            bankName = loan.bankName,
+          )
+        )
+      dao.updateInstallment(
+        installment.copy(
+          isPaid = true,
+          paidAtMillis = now,
+          linkedTransactionId = newTxId,
+        )
+      )
+      true
+    }
+
+  override suspend fun unmarkInstallmentPaid(installmentId: Long) {
+    smsImportMutex.withLock {
+      val installment = dao.getInstallmentById(installmentId) ?: return@withLock
+      if (!installment.isPaid) return@withLock
+      val linkedId = installment.linkedTransactionId
+      dao.updateInstallment(
+        installment.copy(
+          isPaid = false,
+          paidAtMillis = null,
+          linkedTransactionId = null,
+        )
+      )
+      if (linkedId != null) {
+        val linkedTx = dao.getTransactionById(linkedId)
+        if (linkedTx != null && linkedTx.smsHash == null && linkedTx.note.startsWith(MANUAL_LOAN_NOTE_PREFIX)) {
+          dao.deleteTransaction(linkedTx)
+        }
+      }
+    }
+  }
+
+  private suspend fun autoMatchExistingTransactionsForLoan(loan: LoanEntity) {
+    val allInstallments = dao.getAllInstallments()
+    val linkedTxIds = allInstallments.mapNotNull { it.linkedTransactionId }.toMutableSet()
+    val unpaidForLoan =
+      allInstallments.filter { it.loanId == loan.id && !it.isPaid }.sortedBy { it.installmentNumber }
+    if (unpaidForLoan.isEmpty()) return
+
+    val expenses = dao.getTransactionsByType(TransactionType.EXPENSE)
+    for (installment in unpaidForLoan) {
+      val match =
+        expenses.firstOrNull { tx ->
+          tx.id !in linkedTxIds &&
+            LoanScheduleEngine.matchesTransaction(
+              loan = loan,
+              installment = installment,
+              txType = tx.type,
+              txAmountRial = tx.amountRial,
+              txEpochDay = tx.epochDay,
+              txBankName = tx.bankName,
+              txNote = tx.note,
+            )
+        }
+      if (match != null) {
+        linkedTxIds += match.id
+        dao.updateInstallment(
+          installment.copy(
+            isPaid = true,
+            paidAtMillis = match.createdAtMillis,
+            linkedTransactionId = match.id,
+          )
+        )
+      }
+    }
+  }
+
+  private suspend fun autoLinkTransactionToMatchingInstallment(tx: TransactionEntity) {
+    if (tx.id == 0L || tx.type != TransactionType.EXPENSE) return
+    val loansById = dao.getAllLoans().associateBy { it.id }
+    if (loansById.isEmpty()) return
+
+    val unpaidInstallments = dao.getAllInstallments().filter { !it.isPaid }
+    val match =
+      unpaidInstallments.firstOrNull { installment ->
+        val loan = loansById[installment.loanId] ?: return@firstOrNull false
+        LoanScheduleEngine.matchesTransaction(
+          loan = loan,
+          installment = installment,
+          txType = tx.type,
+          txAmountRial = tx.amountRial,
+          txEpochDay = tx.epochDay,
+          txBankName = tx.bankName,
+          txNote = tx.note,
+        )
+      }
+    if (match != null) {
+      dao.updateInstallment(
+        match.copy(
+          isPaid = true,
+          paidAtMillis = tx.createdAtMillis,
+          linkedTransactionId = tx.id,
+        )
+      )
+    }
+  }
+
+  private suspend fun tryMergeSmsIntoPaidLoanTransaction(parsed: ParsedBankSms): Boolean {
+    if (parsed.type != TransactionType.EXPENSE) return false
+    val loansById = dao.getAllLoans().associateBy { it.id }
+    if (loansById.isEmpty()) return false
+
+    val paidInstallments =
+      dao.getAllInstallments().filter { it.isPaid && it.linkedTransactionId != null }
+    for (installment in paidInstallments) {
+      val loan = loansById[installment.loanId] ?: continue
+      if (
+        !LoanScheduleEngine.matchesTransaction(
+          loan = loan,
+          installment = installment,
+          txType = parsed.type,
+          txAmountRial = parsed.amountRial,
+          txEpochDay = parsed.epochDay,
+          txBankName = parsed.bankName,
+          txNote = parsed.note,
+        )
+      ) {
+        continue
+      }
+      val linkedId = installment.linkedTransactionId ?: continue
+      val existingTx = dao.getTransactionById(linkedId) ?: continue
+      // Only absorb SMS into a manually created loan payment (avoid absorbing into another SMS tx)
+      if (existingTx.smsHash == null) {
+        dao.updateTransaction(
+          existingTx.copy(
+            smsHash = parsed.smsHash,
+            smsSender = parsed.sender,
+            bankName = parsed.bankName ?: existingTx.bankName,
+            createdAtMillis = parsed.timestampMillis,
+            epochDay = parsed.epochDay,
+          )
+        )
+        dao.updateInstallment(installment.copy(paidAtMillis = parsed.timestampMillis))
+        return true
+      }
+    }
+    return false
+  }
+
+  private fun formatManualLoanPaymentNote(loanTitle: String, installmentNumber: Int): String =
+    "${MANUAL_LOAN_NOTE_PREFIX}$loanTitle (${toPersianDigits(installmentNumber.toString())})"
+
+  companion object {
+    private const val DUPLICATE_WINDOW_MILLIS = 5 * 60_000L
+    private const val REJECTED_TIMESTAMP_WINDOW_MILLIS = 15_000L
+    private const val MANUAL_LOAN_NOTE_PREFIX = "قسط "
   }
 }

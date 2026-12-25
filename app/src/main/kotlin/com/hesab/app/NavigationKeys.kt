@@ -8,3 +8,5 @@ import kotlinx.serialization.Serializable
 @Serializable data object CategoriesRoute : NavKey
 
 @Serializable data object AnalyticsRoute : NavKey
+
+@Serializable data object LoansRoute : NavKey
