@@ -20,12 +20,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,7 +61,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hesab.app.HesabApplication
 import com.hesab.app.sms.AutoTrackPrefs
 import com.hesab.app.sms.BankSmsParser
+import com.hesab.app.sms.SenderFilterMode
 import com.hesab.app.sms.SmsInboxScanner
+import com.hesab.app.sms.SmsSenderPrefs
 import com.hesab.app.ui.components.AppleGroupedCard
 import com.hesab.app.ui.components.AppleHairlineDivider
 import com.hesab.app.ui.theme.AppleTheme
@@ -92,6 +96,8 @@ fun AutoTrackSheet(
   }
   var isScanning by remember { mutableStateOf(false) }
   var pastedSms by remember { mutableStateOf("") }
+  var showSenderManager by remember { mutableStateOf(false) }
+  var senderSummary by remember { mutableStateOf(buildSenderFilterSummary(context)) }
 
   val permissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -342,6 +348,52 @@ fun AutoTrackSheet(
             )
           }
         }
+
+        AppleHairlineDivider(insetStart = 66.dp)
+
+        // 4. Manage Allowed / Blocked SMS Senders
+        Row(
+          modifier =
+            Modifier.fillMaxWidth()
+              .clickable { showSenderManager = true }
+              .padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier =
+              Modifier.size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.systemOrange.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Tune,
+              contentDescription = null,
+              tint = colors.systemOrange,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "مدیریت شماره‌های پیامک",
+              style = MaterialTheme.typography.bodyLarge,
+              fontWeight = FontWeight.Medium,
+              color = colors.label,
+            )
+            Text(
+              text = senderSummary,
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.secondaryLabel,
+            )
+          }
+          Icon(
+            imageVector = Icons.Rounded.ChevronLeft,
+            contentDescription = null,
+            tint = colors.tertiaryLabel,
+            modifier = Modifier.size(18.dp),
+          )
+        }
       }
 
       // Paste Bank SMS Card
@@ -511,6 +563,28 @@ fun AutoTrackSheet(
       }
 
       Spacer(modifier = Modifier.height(20.dp))
+    }
+  }
+
+  if (showSenderManager) {
+    SenderManagerSheet(
+      onDismiss = { showSenderManager = false },
+      onChanged = { senderSummary = buildSenderFilterSummary(context) },
+    )
+  }
+}
+
+private fun buildSenderFilterSummary(context: android.content.Context): String {
+  val mode = SmsSenderPrefs.getFilterMode(context)
+  return when (mode) {
+    SenderFilterMode.BLOCKLIST -> {
+      val count = SmsSenderPrefs.getBlockedSenders(context).size
+      if (count == 0) "همه شماره‌ها فعال (بدون مسدودی)"
+      else "همه شماره‌ها به‌جز ${toPersianDigits(count.toString())} شماره مسدود"
+    }
+    SenderFilterMode.ALLOWLIST -> {
+      val count = SmsSenderPrefs.getAllowedSenders(context).size
+      "فقط ${toPersianDigits(count.toString())} شماره مجاز"
     }
   }
 }

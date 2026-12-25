@@ -24,6 +24,7 @@ class BankNotificationListenerService : NotificationListenerService() {
     val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().trim()
     val body = if (bigText.isNotEmpty()) bigText else text
     if (body.isEmpty()) return
+    if (!SmsSenderPrefs.shouldProcessSender(this, title)) return
 
     val parsed = BankSmsParser.parse(title, body, sbn.postTime) ?: return
     val app = applicationContext as? HesabApplication ?: return
