@@ -109,6 +109,156 @@ class RoomHesabRepositoryTest {
     assertFalse(repo.saveParsedSmsTransaction(fromNotification))
     assertTrue(repo.saveParsedSmsTransaction(laterPurchase))
   }
+
+  @Test
+  fun reconcileSmsTransactionsAddsUpdatesAndRemovesAutoTrackedOnly() = runTest {
+    val dao = InMemoryHesabDao()
+    val repo = RoomHesabRepository(dao)
+    repo.ensureDefaultCategories()
+    val expenseCatId = dao.getCategoriesByType(TransactionType.EXPENSE).first().id
+    val customCatId = repo.addCategory("کافه خاص", TransactionType.EXPENSE, "coffee", 0xFFFF9500L)
+
+    val baseTs = 1_798_140_000_000L
+    val sinceMillis = baseTs - 30 * 24L * 60L * 60L * 1000L
+
+    // 1. Manual transaction (smsHash == null) must NEVER be touched or deleted
+    repo.saveTransaction(
+      TransactionEntity(
+        amountRial = 750_000L,
+        type = TransactionType.EXPENSE,
+        categoryId = expenseCatId,
+        note = "خرید دستی",
+        epochDay = 20_000L,
+        createdAtMillis = baseTs,
+        smsHash = null,
+      )
+    )
+
+    // 2. Existing auto-tracked transaction whose parsed bankName/note will be updated,
+    //    while preserving the user's custom category & note
+    val updateTs = baseTs + 60_000L
+    dao.insertTransaction(
+      TransactionEntity(
+        amountRial = 1_000_000L,
+        type = TransactionType.EXPENSE,
+        categoryId = customCatId,
+        note = "یادداشت شخصی",
+        epochDay = 20_000L,
+        createdAtMillis = updateTs,
+        smsHash = "old-hash-to-update",
+        bankName = null,
+        smsSender = null,
+      )
+    )
+
+    // 3. Existing auto-tracked transaction from a sender that is now blocked (stored smsSender)
+    val blockedNotifTs = baseTs - 40 * 24L * 60L * 60L * 1000L // older than 30 days
+    dao.insertTransaction(
+      TransactionEntity(
+        amountRial = 500_000L,
+        type = TransactionType.EXPENSE,
+        categoryId = expenseCatId,
+        note = "پیامک بانکی خودکار",
+        epochDay = 19_960L,
+        createdAtMillis = blockedNotifTs,
+        smsHash = "blocked-stored-sender-hash",
+        bankName = null,
+        smsSender = "mci",
+      )
+    )
+
+    // 4. Previously imported OTP transaction (before OTP fix, no smsSender stored)
+    val otpTs = baseTs + 2 * 60_000L
+    dao.insertTransaction(
+      TransactionEntity(
+        amountRial = 482_910L,
+        type = TransactionType.EXPENSE,
+        categoryId = expenseCatId,
+        note = "بانک ملت • پیامک خودکار",
+        epochDay = 20_000L,
+        createdAtMillis = otpTs,
+        smsHash = "legacy-otp-hash",
+        bankName = "بانک ملت",
+        smsSender = null,
+      )
+    )
+
+    // 5. Previously imported transaction from a sender now blocked (in inbox, no smsSender stored)
+    val blockedSmsTs = baseTs + 3 * 60_000L
+    dao.insertTransaction(
+      TransactionEntity(
+        amountRial = 300_000L,
+        type = TransactionType.EXPENSE,
+        categoryId = expenseCatId,
+        note = "بانک صادرات • پیامک خودکار",
+        epochDay = 20_000L,
+        createdAtMillis = blockedSmsTs,
+        smsHash = "legacy-blocked-sms-hash",
+        bankName = "بانک صادرات",
+        smsSender = null,
+      )
+    )
+
+    val newAllowedTs = baseTs + 10 * 60_000L
+    val scanned =
+      listOf(
+        // Updates tx #2 (now detects بانک ملت and new amount 1,200,000)
+        ScannedSmsMessage(
+          sender = "+98200040",
+          body = "برداشت: 1,200,000 ریال\nمانده: 5,000,000 ریال",
+          timestampMillis = updateTs,
+        ),
+        // Previously imported OTP -> now rejected -> should remove tx #4
+        ScannedSmsMessage(
+          sender = "+98200040",
+          body = "بانک ملت\nرمز دوم پویا: 482910\nبرداشت 2,000,000 ریال",
+          timestampMillis = otpTs,
+        ),
+        // Newly blocked sender -> should remove tx #5
+        ScannedSmsMessage(
+          sender = "3000722",
+          body = "برداشت: 300,000 ریال\nمانده: 1,000,000 ریال",
+          timestampMillis = blockedSmsTs,
+        ),
+        // Brand new allowed SMS -> should be added
+        ScannedSmsMessage(
+          sender = "BluBank",
+          body = "بلوبانک\n۲۵۰٬۰۰۰ تومان بابت خرید از اسنپ‌فود برداشت شد.\nموجودی: ۴٬۰۰۰٬۰۰۰ تومان",
+          timestampMillis = newAllowedTs,
+        ),
+      )
+
+    val result =
+      repo.reconcileSmsTransactions(
+        scannedMessages = scanned,
+        sinceMillis = sinceMillis,
+        isSenderAllowed = { sender ->
+          val norm = com.hesab.app.sms.SmsSenderFilter.normalizeSender(sender)
+          norm != "mci" && norm != "3000722"
+        },
+      )
+
+    assertEquals(1, result.added)
+    assertEquals(1, result.updated)
+    assertEquals(3, result.removed)
+
+    val remaining = dao.allTransactions()
+    assertEquals(3, remaining.size)
+    // Manual transaction untouched
+    assertTrue(remaining.any { it.smsHash == null && it.note == "خرید دستی" })
+    // Updated transaction has new amount & bankName & smsSender, but kept user's custom note & category
+    val updatedTx = remaining.first { it.createdAtMillis == updateTs }
+    assertEquals(1_200_000L, updatedTx.amountRial)
+    assertEquals("بانک ملت", updatedTx.bankName)
+    assertEquals("200040", updatedTx.smsSender)
+    assertEquals("یادداشت شخصی", updatedTx.note)
+    assertEquals(customCatId, updatedTx.categoryId)
+    // Newly added BluBank transaction
+    val addedTx = remaining.first { it.createdAtMillis == newAllowedTs }
+    assertEquals(2_500_000L, addedTx.amountRial)
+    assertEquals("بلوبانک", addedTx.bankName)
+    assertEquals("blubank", addedTx.smsSender)
+  }
 }
 
 private class InMemoryHesabDao : HesabDao {
@@ -120,6 +270,8 @@ private class InMemoryHesabDao : HesabDao {
   fun clearTransactions() {
     transactions.value = emptyList()
   }
+
+  fun allTransactions(): List<TransactionEntity> = transactions.value
 
   override fun observeTransactionsInRange(
     startEpochDay: Long,
@@ -150,6 +302,17 @@ private class InMemoryHesabDao : HesabDao {
         tx.type == type &&
         abs(tx.createdAtMillis - timestampMillis) <= windowMillis
     }
+
+  override suspend fun getTransactionById(id: Long): TransactionEntity? =
+    transactions.value.firstOrNull { it.id == id }
+
+  override suspend fun getAutoTrackedTransactions(): List<TransactionEntity> =
+    transactions.value.filter { it.smsHash != null }.sortedByDescending { it.createdAtMillis }
+
+  override suspend fun deleteTransactionsByIds(ids: List<Long>) {
+    val idSet = ids.toSet()
+    transactions.value = transactions.value.filterNot { it.id in idSet }
+  }
 
   override suspend fun getCategoriesByType(type: TransactionType): List<CategoryEntity> =
     categories.value.filter { it.type == type }

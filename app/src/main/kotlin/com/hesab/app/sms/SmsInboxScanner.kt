@@ -3,6 +3,8 @@ package com.hesab.app.sms
 import android.content.Context
 import android.provider.Telephony
 import com.hesab.app.data.HesabRepository
+import com.hesab.app.data.ScannedSmsMessage
+import com.hesab.app.data.SmsSyncResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -19,13 +21,22 @@ data class RecentSmsSender(
 )
 
 object SmsInboxScanner {
-  suspend fun scanRecentBankSms(
+  suspend fun syncRecentBankSms(
     context: Context,
     repository: HesabRepository,
     daysBack: Int = 30,
-  ): Int =
+  ): SmsSyncResult =
     withContext(Dispatchers.IO) {
-      if (!AutoTrackPrefs.hasSmsPermissions(context)) return@withContext 0
+      val isSenderAllowed: (String) -> Boolean = { sender ->
+        SmsSenderPrefs.shouldProcessSender(context, sender)
+      }
+      if (!AutoTrackPrefs.hasSmsPermissions(context)) {
+        return@withContext repository.reconcileSmsTransactions(
+          scannedMessages = emptyList(),
+          sinceMillis = null,
+          isSenderAllowed = isSenderAllowed,
+        )
+      }
 
       val sinceMillis = System.currentTimeMillis() - daysBack * 24L * 60L * 60L * 1000L
       val projection =
@@ -37,7 +48,7 @@ object SmsInboxScanner {
       val selection = "${Telephony.Sms.DATE} >= ?"
       val selectionArgs = arrayOf(sinceMillis.toString())
 
-      var importedCount = 0
+      val scannedMessages = mutableListOf<ScannedSmsMessage>()
       context.contentResolver
         .query(
           Telephony.Sms.Inbox.CONTENT_URI,
@@ -52,18 +63,23 @@ object SmsInboxScanner {
           val dateIdx = cursor.getColumnIndex(Telephony.Sms.DATE)
           while (cursor.moveToNext()) {
             val sender = if (addressIdx >= 0) cursor.getString(addressIdx).orEmpty() else ""
-            if (!SmsSenderPrefs.shouldProcessSender(context, sender)) continue
             val body = if (bodyIdx >= 0) cursor.getString(bodyIdx).orEmpty() else ""
             val timestamp =
               if (dateIdx >= 0) cursor.getLong(dateIdx) else System.currentTimeMillis()
-
-            val parsed = BankSmsParser.parse(sender, body, timestamp) ?: continue
-            if (repository.saveParsedSmsTransaction(parsed)) {
-              importedCount++
-            }
+            scannedMessages +=
+              ScannedSmsMessage(
+                sender = sender,
+                body = body,
+                timestampMillis = timestamp,
+              )
           }
         }
-      importedCount
+
+      repository.reconcileSmsTransactions(
+        scannedMessages = scannedMessages,
+        sinceMillis = sinceMillis,
+        isSenderAllowed = isSenderAllowed,
+      )
     }
 
   suspend fun listRecentSenders(

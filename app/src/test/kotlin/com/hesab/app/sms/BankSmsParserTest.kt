@@ -81,6 +81,27 @@ class BankSmsParserTest {
   fun ignoresOtpVerificationSms() {
     val sms = "بانک ملت\nرمز پویا: 482910\nمبلغ: 500,000 ریال"
     assertNull(BankSmsParser.parse("BankMellat", sms, sampleTs, tehran))
+
+    // OTP that explicitly mentions برداشت/واریز/کسر as the transaction context
+    val otpWithWithdrawal =
+      "بانک ملت\nرمز دوم پویا: 618294\nبابت برداشت از کارت 6104****1234\nمبلغ: 2,500,000 ریال"
+    assertNull(BankSmsParser.parse("+98200040", otpWithWithdrawal, sampleTs, tehran))
+
+    val otpWithZwnj =
+      "بانک سامان\nرمز یک\u200Cبار مصرف جهت برداشت و انتقال وجه: 914502\nمبلغ: 1,000,000 ریال"
+    assertNull(BankSmsParser.parse("SamanBank", otpWithZwnj, sampleTs, tehran))
+
+    val otpBareCode = "بانک پاسارگاد\nخرید اینترنتی\nرمز 592814\nمدت اعتبار 120 ثانیه"
+    assertNull(BankSmsParser.parse("+98200033", otpBareCode, sampleTs, tehran))
+
+    val otpVerifyCode = "کد تایید ورود جهت پرداخت و خرید: 482910"
+    assertNull(BankSmsParser.parse("BluBank", otpVerifyCode, sampleTs, tehran))
+
+    val otpDepositContext = "بلوبانک\nکد امنیتی جهت واریز وجه: 739104\nدر اختیار دیگران قرار ندهید"
+    assertNull(BankSmsParser.parse("BluBank", otpDepositContext, sampleTs, tehran))
+
+    val englishOtp = "Your verification code for withdrawal of 500,000 Rial is 842910"
+    assertNull(BankSmsParser.parse("Bank", englishOtp, sampleTs, tehran))
   }
 
   @Test

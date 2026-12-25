@@ -255,6 +255,12 @@ private class FakeHesabRepository : HesabRepository {
     return true
   }
 
+  override suspend fun reconcileSmsTransactions(
+    scannedMessages: List<com.hesab.app.data.ScannedSmsMessage>,
+    sinceMillis: Long?,
+    isSenderAllowed: (String) -> Boolean,
+  ): com.hesab.app.data.SmsSyncResult = com.hesab.app.data.SmsSyncResult()
+
   override suspend fun deleteTransaction(transaction: TransactionEntity) {
     transactions.value = transactions.value.filterNot { it.id == transaction.id }
   }

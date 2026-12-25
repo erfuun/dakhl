@@ -15,11 +15,57 @@ data class ParsedBankSms(
   val smsHash: String,
   val bankName: String? = null,
   val timestampMillis: Long = System.currentTimeMillis(),
+  val sender: String? = null,
 )
 
 object BankSmsParser {
   private val OTP_KEYWORDS =
-    listOf("رمز پویا", "رمز دوم", "رمز یکبار", "کد تایید", "کد تأیید", "otp", "passcode", "رمز:")
+    listOf(
+      "رمز پویا",
+      "رمز دوم",
+      "رمز یکبار",
+      "رمز یک بار",
+      "یکبار مصرف",
+      "یک بار مصرف",
+      "رمز اینترنتی",
+      "رمز موقت",
+      "رمز ورود",
+      "رمز عبور",
+      "رمز محرمانه",
+      "رمز تراکنش",
+      "رمز انتقال",
+      "رمز خرید",
+      "رمز پرداخت",
+      "رمز تایید",
+      "رمز:",
+      "رمز :",
+      "کد تایید",
+      "کد ورود",
+      "کد امنیتی",
+      "کد یکبار",
+      "کد یک بار",
+      "کد فعالسازی",
+      "کد فعال سازی",
+      "کد احراز",
+      "کد اعتبارسنجی",
+      "کد محرمانه",
+      "کد پویا",
+      "کد پیامکی",
+      "در اختیار دیگران قرار ندهید",
+      "در اختیار غیر قرار ندهید",
+      "otp",
+      "passcode",
+      "verification code",
+      "security code",
+      "one-time",
+      "one time password",
+      "dynamic password",
+      "auth code",
+      "login code",
+      "confirmation code",
+    )
+
+  private val BARE_OTP_REGEX = Regex("""(?:^|[\s\n])رمز\s*[:：]?\s*\d{4,8}(?:$|[\s\n.,])""")
 
   private val UNPAID_BILL_NOTICE_KEYWORDS =
     listOf(
@@ -97,6 +143,7 @@ object BankSmsParser {
       "کارت",
       "حساب",
       "کد",
+      "رمز",
       "ساعت",
       "تاریخ",
     )
@@ -259,11 +306,9 @@ object BankSmsParser {
     val normalizedSender = normalizePersian(sender)
     val lowerBody = normalizedBody.lowercase()
 
-    // Reject OTP / verification messages that aren't actual transactions
-    if (OTP_KEYWORDS.any { lowerBody.contains(it) }) {
-      val hasStrongTxWord =
-        lowerBody.contains("برداشت") || lowerBody.contains("واریز") || lowerBody.contains("کسر")
-      if (!hasStrongTxWord) return null
+    // Always reject OTP / verification messages — even if they mention "برداشت"/"واریز" as context
+    if (isOtpMessage(lowerBody)) {
+      return null
     }
 
     // Reject unpaid bill notices / invoice reminders (e.g. "قبض شما صادر شد", "قابل پرداخت")
@@ -282,6 +327,8 @@ object BankSmsParser {
     val epochDay = Instant.ofEpochMilli(timestampMillis).atZone(zoneId).toLocalDate().toEpochDay()
     val hash = computeHash(bankName ?: normalizedSender, timestampMillis / 60_000L, amountRial, type)
 
+    val normalizedSenderKey = SmsSenderFilter.normalizeSender(sender).ifEmpty { null }
+
     return ParsedBankSms(
       amountRial = amountRial,
       type = type,
@@ -291,7 +338,13 @@ object BankSmsParser {
       smsHash = hash,
       bankName = bankName,
       timestampMillis = timestampMillis,
+      sender = normalizedSenderKey,
     )
+  }
+
+  fun isOtpMessage(lowerNormalizedBody: String): Boolean {
+    if (OTP_KEYWORDS.any { lowerNormalizedBody.contains(it) }) return true
+    return BARE_OTP_REGEX.containsMatchIn(lowerNormalizedBody)
   }
 
   private fun normalizePersian(text: String): String {

@@ -67,7 +67,7 @@ import java.time.ZoneId
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SenderManagerSheet(
-  onDismiss: () -> Unit,
+  onDismiss: (hasChanges: Boolean) -> Unit,
   onChanged: () -> Unit,
 ) {
   val context = LocalContext.current
@@ -84,6 +84,7 @@ fun SenderManagerSheet(
   var manualInput by remember { mutableStateOf("") }
   var recentSenders by remember { mutableStateOf<List<RecentSmsSender>>(emptyList()) }
   var expandedSender by remember { mutableStateOf<String?>(null) }
+  var hasChanges by remember { mutableStateOf(false) }
   val hasSmsPermission = remember { AutoTrackPrefs.hasSmsPermissions(context) }
 
   LaunchedEffect(hasSmsPermission) {
@@ -95,13 +96,14 @@ fun SenderManagerSheet(
   fun refreshLists() {
     blockedSenders = SmsSenderPrefs.getBlockedSenders(context).sorted()
     allowedSenders = SmsSenderPrefs.getAllowedSenders(context).sorted()
+    hasChanges = true
     onChanged()
   }
 
   val activeList = if (mode == SenderFilterMode.BLOCKLIST) blockedSenders else allowedSenders
 
   ModalBottomSheet(
-    onDismissRequest = onDismiss,
+    onDismissRequest = { onDismiss(hasChanges) },
     sheetState = sheetState,
     containerColor = colors.groupedBackground,
     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
@@ -125,8 +127,12 @@ fun SenderManagerSheet(
           fontWeight = FontWeight.SemiBold,
           color = colors.label,
         )
-        TextButton(onClick = onDismiss) {
-          Text("بستن", color = colors.systemBlue, fontWeight = FontWeight.SemiBold)
+        TextButton(onClick = { onDismiss(hasChanges) }) {
+          Text(
+            text = if (hasChanges) "اعمال" else "بستن",
+            color = colors.systemBlue,
+            fontWeight = FontWeight.SemiBold,
+          )
         }
       }
 
@@ -135,9 +141,12 @@ fun SenderManagerSheet(
         selected = mode,
         labelFor = { it.persianLabel },
         onSelect = { selected ->
-          mode = selected
-          SmsSenderPrefs.setFilterMode(context, selected)
-          onChanged()
+          if (selected != mode) {
+            mode = selected
+            SmsSenderPrefs.setFilterMode(context, selected)
+            hasChanges = true
+            onChanged()
+          }
         },
       )
 
