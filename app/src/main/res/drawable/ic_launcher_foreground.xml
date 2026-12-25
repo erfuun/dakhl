@@ -5,28 +5,25 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Subtle inner card peeking out from top of wallet -->
+    <!-- Minimal open geometric "D" monogram -->
     <path
-        android:fillColor="#B3E0F2FE"
-        android:pathData="M37,39 C37,35.69 39.69,33 43,33 L67,33 C70.31,33 73,35.69 73,39 L73,44 L37,44 Z" />
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="7.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M38,45 L38,73 L52,73 A19,19 0 0,0 52,35 L46,35" />
 
-    <!-- Main minimalist white wallet body -->
+    <!-- Emerald mint corner coin dot completing the D silhouette -->
     <path
-        android:fillColor="#FFFFFFFF"
-        android:pathData="M31,45 C31,41.13 34.13,38 38,38 L70,38 C73.87,38 77,41.13 77,45 L77,67 C77,70.87 73.87,74 70,74 L38,74 C34.13,74 31,70.87 31,67 Z" />
+        android:fillColor="#FF34D399"
+        android:pathData="M38,31 A4,4 0 1,1 37.99,31 Z" />
 
-    <!-- Subtle balance/ledger bar inside wallet -->
+    <!-- Subtle upward cashflow spark inside the counter -->
     <path
-        android:fillColor="#FFE5F0FF"
-        android:pathData="M38,47 L56,47 C57.1,47 58,47.9 58,49 C58,50.1 57.1,51 56,51 L38,51 C36.9,51 36,50.1 36,49 C36,47.9 36.9,47 38,47 Z" />
-
-    <!-- Wallet clasp pill on right edge -->
-    <path
-        android:fillColor="#FF0066E5"
-        android:pathData="M62,51 L77,51 L77,63 L62,63 C58.69,63 56,60.31 56,57 C56,53.69 58.69,51 62,51 Z" />
-
-    <!-- iOS System Green accent dot on clasp -->
-    <path
-        android:fillColor="#FF34C759"
-        android:pathData="M62.5,54.2 A2.8,2.8 0 1,1 62.49,54.2 Z" />
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#FF34D399"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:pathData="M47,59 L58,48" />
 </vector>
