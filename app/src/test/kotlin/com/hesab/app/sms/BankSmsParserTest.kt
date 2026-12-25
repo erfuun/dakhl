@@ -87,4 +87,62 @@ class BankSmsParserTest {
   fun ignoresRegularPersonalMessages() {
     assertNull(BankSmsParser.parse("+989121234567", "سلام خوبی؟ ساعت ۵ میام", sampleTs, tehran))
   }
+
+  @Test
+  fun doesNotConfuseSamanehWithSamanBank() {
+    val sms =
+      """
+      سامانه پیامکی
+      کارت: 603799******1234
+      برداشت: 2,000,000 ریال
+      مانده: 15,000,000 ریال
+      """
+        .trimIndent()
+
+    val parsed = BankSmsParser.parse("+9898200014", sms, sampleTs, tehran)
+    assertNotNull(parsed)
+    assertEquals("بانک ملی", parsed!!.bankName)
+    assertEquals("بانک ملی • پیامک خودکار", parsed.note)
+    assertEquals(sampleTs, parsed.timestampMillis)
+  }
+
+  @Test
+  fun detectsBankFromNumericShortCodeWithoutBankNameInBody() {
+    val sms = "برداشت: 850,000 ریال\nمانده: 4,100,000 ریال"
+
+    val mellat = BankSmsParser.parse("+98200040", sms, sampleTs, tehran)
+    assertNotNull(mellat)
+    assertEquals("بانک ملت", mellat!!.bankName)
+
+    val blu = BankSmsParser.parse("20002010", sms, sampleTs, tehran)
+    assertNotNull(blu)
+    assertEquals("بلوبانک", blu!!.bankName)
+
+    val saderat = BankSmsParser.parse("983000722", sms, sampleTs, tehran)
+    assertNotNull(saderat)
+    assertEquals("بانک صادرات", saderat!!.bankName)
+  }
+
+  @Test
+  fun detectsBankFromMaskedCardBinPrefixes() {
+    val bluCardSms = "کارت 6219-8619-****-4411\nخرید: 320,000 تومان\nمانده: 2,000,000 تومان"
+    val blu = BankSmsParser.parse("3000999999", bluCardSms, sampleTs, tehran)
+    assertNotNull(blu)
+    assertEquals("بلوبانک", blu!!.bankName)
+
+    val samanCardSms = "کارت 62198610****4411\nخرید: 320,000 تومان\nمانده: 2,000,000 تومان"
+    val saman = BankSmsParser.parse("3000999999", samanCardSms, sampleTs, tehran)
+    assertNotNull(saman)
+    assertEquals("بانک سامان", saman!!.bankName)
+
+    val mehrSms = "برداشت از کارت 606373******9988 مبلغ 1,000,000 ریال"
+    val mehr = BankSmsParser.parse("3000999999", mehrSms, sampleTs, tehran)
+    assertNotNull(mehr)
+    assertEquals("بانک مهر ایران", mehr!!.bankName)
+
+    val resalatSms = "واریز به کارت 504172******1122 مبلغ 5,000,000 ریال"
+    val resalat = BankSmsParser.parse("3000999999", resalatSms, sampleTs, tehran)
+    assertNotNull(resalat)
+    assertEquals("بانک رسالت", resalat!!.bankName)
+  }
 }

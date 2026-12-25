@@ -20,7 +20,7 @@ class HesabConverters {
 
 @Database(
   entities = [CategoryEntity::class, TransactionEntity::class],
-  version = 2,
+  version = 3,
   exportSchema = false,
 )
 @TypeConverters(HesabConverters::class)
@@ -40,6 +40,13 @@ abstract class HesabDatabase : RoomDatabase() {
         }
       }
 
+    private val MIGRATION_2_3 =
+      object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE transactions ADD COLUMN bankName TEXT")
+        }
+      }
+
     fun getInstance(context: Context): HesabDatabase =
       instance
         ?: synchronized(this) {
@@ -49,7 +56,7 @@ abstract class HesabDatabase : RoomDatabase() {
                 HesabDatabase::class.java,
                 "hesab.db",
               )
-              .addMigrations(MIGRATION_1_2)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
               .build()
               .also { instance = it }
         }

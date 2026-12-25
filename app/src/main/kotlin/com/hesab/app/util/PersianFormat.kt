@@ -1,5 +1,7 @@
 package com.hesab.app.util
 
+import java.time.Instant
+import java.time.ZoneId
 import kotlin.math.abs
 
 enum class CurrencyUnit(val label: String) {
@@ -80,4 +82,13 @@ fun formatAmount(
       else -> ""
     }
   return if (includeUnit) "$sign$formatted ${unit.label}" else "$sign$formatted"
+}
+
+fun formatTime(
+  epochMillis: Long,
+  zoneId: ZoneId = ZoneId.systemDefault(),
+): String {
+  val localTime = Instant.ofEpochMilli(epochMillis).atZone(zoneId).toLocalTime()
+  val formatted = "%02d:%02d".format(localTime.hour, localTime.minute)
+  return toPersianDigits(formatted)
 }

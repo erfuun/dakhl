@@ -164,9 +164,13 @@ class HesabViewModel(
     categoryId: Long,
     note: String,
     epochDay: Long,
+    createdAtMillis: Long = System.currentTimeMillis(),
+    bankName: String? = null,
+    smsHash: String? = null,
   ): Boolean {
     val amountRial = parseUserAmountToRial(amountInput, currencyUnit.value) ?: return false
     if (categoryId <= 0L) return false
+    val cleanedBank = bankName?.trim()?.takeIf { it.isNotEmpty() }
     viewModelScope.launch {
       repository.saveTransaction(
         TransactionEntity(
@@ -176,6 +180,9 @@ class HesabViewModel(
           categoryId = categoryId,
           note = note.trim(),
           epochDay = epochDay,
+          createdAtMillis = createdAtMillis,
+          smsHash = smsHash,
+          bankName = cleanedBank,
         )
       )
     }

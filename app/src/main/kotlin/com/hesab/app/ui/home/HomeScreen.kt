@@ -69,6 +69,7 @@ import com.hesab.app.update.UpdateCheckResult
 import com.hesab.app.util.CurrencyUnit
 import com.hesab.app.util.JalaliCalendar
 import com.hesab.app.util.formatAmount
+import com.hesab.app.util.formatTime
 import com.hesab.app.util.toPersianDigits
 import java.time.LocalDate
 import kotlin.math.roundToInt
@@ -81,7 +82,7 @@ fun HomeScreen(
   onToggleCurrency: () -> Unit,
   onOpenCategories: () -> Unit,
   onOpenAnalytics: () -> Unit,
-  onSaveTransaction: (Long, String, TransactionType, Long, String, Long) -> Boolean,
+  onSaveTransaction: (Long, String, TransactionType, Long, String, Long, Long, String?, String?) -> Boolean,
   onDeleteTransaction: (TransactionEntity) -> Unit,
   onShowMessage: (String) -> Unit,
   onSnackbarShown: () -> Unit,
@@ -301,8 +302,19 @@ fun HomeScreen(
       categories = uiState.categories,
       currencyUnit = uiState.currencyUnit,
       onDismiss = { showAddSheet = false },
-      onSave = { id, amount, type, categoryId, note, epochDay ->
-        val saved = onSaveTransaction(id, amount, type, categoryId, note, epochDay)
+      onSave = { id, amount, type, categoryId, note, epochDay, createdAtMillis, bankName, smsHash ->
+        val saved =
+          onSaveTransaction(
+            id,
+            amount,
+            type,
+            categoryId,
+            note,
+            epochDay,
+            createdAtMillis,
+            bankName,
+            smsHash,
+          )
         if (saved) showAddSheet = false
         saved
       },
@@ -715,12 +727,19 @@ private fun AppleTransactionRow(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
-      val subtitle =
-        if (item.transaction.note.isNotBlank()) {
-          "${item.transaction.note} • ${jalaliDate.formatShort()}"
-        } else {
-          jalaliDate.formatShort()
+      val timeText = formatTime(item.transaction.createdAtMillis)
+      val dateAndTime = "${jalaliDate.formatShort()} • $timeText"
+      val bankPrefix = item.transaction.bankName?.takeIf { it.isNotBlank() }
+      val noteText = item.transaction.note.trim()
+      val detailPart =
+        when {
+          bankPrefix != null && noteText.isNotEmpty() && noteText.startsWith(bankPrefix) -> noteText
+          bankPrefix != null && noteText.isNotEmpty() -> "$bankPrefix • $noteText"
+          bankPrefix != null -> bankPrefix
+          noteText.isNotEmpty() -> noteText
+          else -> null
         }
+      val subtitle = if (detailPart != null) "$detailPart • $dateAndTime" else dateAndTime
       Text(
         text = subtitle,
         style = MaterialTheme.typography.bodySmall,

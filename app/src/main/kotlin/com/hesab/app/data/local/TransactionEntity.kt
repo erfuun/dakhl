@@ -28,4 +28,5 @@ data class TransactionEntity(
   val epochDay: Long,
   val createdAtMillis: Long = System.currentTimeMillis(),
   val smsHash: String? = null,
+  val bankName: String? = null,
 )
