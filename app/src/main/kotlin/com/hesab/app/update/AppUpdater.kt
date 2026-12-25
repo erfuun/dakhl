@@ -3,9 +3,6 @@ package com.hesab.app.update
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.Settings
-import androidx.core.content.FileProvider
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
@@ -135,66 +132,13 @@ object AppUpdater {
       }
     }
 
-  suspend fun downloadApk(
-    context: Context,
-    downloadUrl: String,
-    onProgress: (Float) -> Unit,
-  ): File =
-    withContext(Dispatchers.IO) {
-      val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-      val targetFile = File(updatesDir, "dakhl-update.apk")
-      if (targetFile.exists()) targetFile.delete()
-
-      val connection =
-        (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
-          instanceFollowRedirects = true
-          connectTimeout = 15_000
-          readTimeout = 30_000
-          setRequestProperty("User-Agent", "Dakhl-Android")
-        }
-
-      try {
-        val totalBytes = connection.contentLengthLong
-        connection.inputStream.use { input ->
-          targetFile.outputStream().use { output ->
-            val buffer = ByteArray(16 * 1024)
-            var downloaded = 0L
-            while (true) {
-              val read = input.read(buffer)
-              if (read <= 0) break
-              output.write(buffer, 0, read)
-              downloaded += read
-              if (totalBytes > 0L) {
-                onProgress((downloaded.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f))
-              }
-            }
-          }
-        }
-        onProgress(1f)
-        targetFile
-      } finally {
-        connection.disconnect()
-      }
-    }
-
-  fun canInstallPackages(context: Context): Boolean =
-    context.packageManager.canRequestPackageInstalls()
-
-  fun openUnknownSourcesSettings(context: Context) {
+  fun openReleasePage(context: Context, release: ReleaseInfo) {
+    val targetUrl =
+      release.htmlUrl.takeIf { it.startsWith("https://") }
+        ?: "https://github.com/erfuun/dakhl/releases"
     val intent =
-      Intent(
-        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-        Uri.parse("package:${context.packageName}"),
-      ).apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
-    context.startActivity(intent)
-  }
-
-  fun installApk(context: Context, apkFile: File) {
-    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apkFile)
-    val intent =
-      Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "application/vnd.android.package-archive")
-        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
       }
     context.startActivity(intent)
   }

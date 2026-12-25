@@ -93,7 +93,9 @@ fun HomeScreen(
   var showUpdateSheet by remember { mutableStateOf(false) }
   var availableUpdate by remember { mutableStateOf<ReleaseInfo?>(null) }
   var isAutoTrackActive by remember {
-    mutableStateOf(AutoTrackPrefs.hasSmsPermissions(context) && AutoTrackPrefs.isEnabled(context))
+    mutableStateOf(
+      AutoTrackPrefs.hasNotificationAccess(context) && AutoTrackPrefs.isEnabled(context)
+    )
   }
   var editingTransaction by remember { mutableStateOf<TransactionWithCategory?>(null) }
   val colors = AppleTheme.colors
@@ -318,7 +320,7 @@ fun HomeScreen(
       onDismiss = { showAutoTrackSheet = false },
       onStatusChanged = {
         isAutoTrackActive =
-          AutoTrackPrefs.hasSmsPermissions(context) && AutoTrackPrefs.isEnabled(context)
+          AutoTrackPrefs.hasNotificationAccess(context) && AutoTrackPrefs.isEnabled(context)
       },
       onOpenUpdate = { showUpdateSheet = true },
       onMessage = onShowMessage,

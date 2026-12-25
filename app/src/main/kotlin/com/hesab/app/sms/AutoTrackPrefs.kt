@@ -1,8 +1,9 @@
 package com.hesab.app.sms
 
 import android.content.Context
-import android.content.pm.PackageManager
-import androidx.core.content.ContextCompat
+import android.content.Intent
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 
 object AutoTrackPrefs {
   private const val PREFS_NAME = "hesab_auto_track"
@@ -19,13 +20,14 @@ object AutoTrackPrefs {
       .apply()
   }
 
-  fun hasSmsPermissions(context: Context): Boolean {
-    val receive =
-      ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECEIVE_SMS) ==
-        PackageManager.PERMISSION_GRANTED
-    val read =
-      ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_SMS) ==
-        PackageManager.PERMISSION_GRANTED
-    return receive && read
+  fun hasNotificationAccess(context: Context): Boolean =
+    NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+
+  fun openNotificationListenerSettings(context: Context) {
+    val intent =
+      Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+      }
+    context.startActivity(intent)
   }
 }

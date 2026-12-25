@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -29,7 +28,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,7 +46,6 @@ import com.hesab.app.update.AppUpdater
 import com.hesab.app.update.ReleaseInfo
 import com.hesab.app.update.UpdateCheckResult
 import com.hesab.app.util.toPersianDigits
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -67,8 +64,6 @@ fun UpdateSheet(
   var isChecking by remember { mutableStateOf(initialRelease == null) }
   var availableRelease by remember { mutableStateOf(initialRelease) }
   var statusError by remember { mutableStateOf<String?>(null) }
-  var isDownloading by remember { mutableStateOf(false) }
-  var downloadProgress by remember { mutableFloatStateOf(0f) }
 
   fun triggerCheck() {
     scope.launch {
@@ -96,7 +91,7 @@ fun UpdateSheet(
   }
 
   ModalBottomSheet(
-    onDismissRequest = { if (!isDownloading) onDismiss() },
+    onDismissRequest = onDismiss,
     sheetState = sheetState,
     containerColor = colors.groupedBackground,
     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
@@ -117,7 +112,7 @@ fun UpdateSheet(
           fontWeight = FontWeight.SemiBold,
           color = colors.label,
         )
-        TextButton(onClick = onDismiss, enabled = !isDownloading) {
+        TextButton(onClick = onDismiss) {
           Text("بستن", color = colors.systemBlue, fontWeight = FontWeight.SemiBold)
         }
       }
@@ -158,7 +153,7 @@ fun UpdateSheet(
                 when {
                   isChecking -> "در حال بررسی نسخه جدید..."
                   statusError != null -> statusError!!
-                  availableRelease != null -> "نسخه ${availableRelease!!.versionTag} آماده نصب است"
+                  availableRelease != null -> "نسخه ${availableRelease!!.versionTag} آماده دانلود است"
                   else -> "برنامه به‌روز است"
                 },
               style = MaterialTheme.typography.bodyLarge,
@@ -175,63 +170,20 @@ fun UpdateSheet(
         }
 
         val release = availableRelease
-        if (release != null) {
-          if (release.releaseNotes.isNotBlank()) {
-            AppleHairlineDivider(insetStart = 16.dp)
-            Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-              Text(
-                text = "تغییرات این نسخه",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.secondaryLabel,
-              )
-              Spacer(modifier = Modifier.height(6.dp))
-              Text(
-                text = release.releaseNotes,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.label,
-              )
-            }
-          }
-
-          if (isDownloading) {
-            AppleHairlineDivider(insetStart = 16.dp)
-            Column(
-              modifier = Modifier.fillMaxWidth().padding(16.dp),
-              verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-              val pct = (downloadProgress * 100f).roundToInt()
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-              ) {
-                Text(
-                  text = "در حال دانلود بروزرسانی...",
-                  style = MaterialTheme.typography.bodySmall,
-                  color = colors.secondaryLabel,
-                )
-                Text(
-                  text = "${toPersianDigits(pct.toString())}٪",
-                  style = MaterialTheme.typography.bodySmall,
-                  fontWeight = FontWeight.SemiBold,
-                  color = colors.systemBlue,
-                )
-              }
-              Box(
-                modifier =
-                  Modifier.fillMaxWidth()
-                    .height(6.dp)
-                    .clip(CircleShape)
-                    .background(colors.secondaryFill)
-              ) {
-                Box(
-                  modifier =
-                    Modifier.fillMaxWidth(downloadProgress.coerceIn(0.02f, 1f))
-                      .height(6.dp)
-                      .clip(CircleShape)
-                      .background(colors.systemBlue)
-                )
-              }
-            }
+        if (release != null && release.releaseNotes.isNotBlank()) {
+          AppleHairlineDivider(insetStart = 16.dp)
+          Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            Text(
+              text = "تغییرات این نسخه",
+              style = MaterialTheme.typography.labelMedium,
+              color = colors.secondaryLabel,
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              text = release.releaseNotes,
+              style = MaterialTheme.typography.bodyMedium,
+              color = colors.label,
+            )
           }
         }
       }
@@ -240,29 +192,13 @@ fun UpdateSheet(
       if (release != null) {
         Button(
           onClick = {
-            if (!AppUpdater.canInstallPackages(context)) {
-              onMessage("لطفاً اجازه نصب از منابع ناشناس را برای «دخل» فعال کنید و دوباره بزنید.")
-              AppUpdater.openUnknownSourcesSettings(context)
-              return@Button
-            }
-            scope.launch {
-              isDownloading = true
-              downloadProgress = 0f
-              try {
-                val apk =
-                  AppUpdater.downloadApk(context, release.apkDownloadUrl) { progress ->
-                    downloadProgress = progress
-                  }
-                isDownloading = false
-                AppUpdater.installApk(context, apk)
-                onDismiss()
-              } catch (_: Exception) {
-                isDownloading = false
-                statusError = "دانلود بروزرسانی ناموفق بود. دوباره تلاش کنید."
-              }
+            try {
+              AppUpdater.openReleasePage(context, release)
+              onDismiss()
+            } catch (_: Exception) {
+              onMessage("مرورگری برای باز کردن صفحه بروزرسانی پیدا نشد.")
             }
           },
-          enabled = !isDownloading,
           modifier = Modifier.fillMaxWidth().height(48.dp),
           shape = RoundedCornerShape(14.dp),
           colors =
@@ -272,7 +208,7 @@ fun UpdateSheet(
             ),
         ) {
           Text(
-            text = if (isDownloading) "در حال دانلود..." else "دانلود و نصب بروزرسانی",
+            text = "مشاهده و دانلود در مرورگر",
             style = MaterialTheme.typography.labelLarge,
           )
         }
