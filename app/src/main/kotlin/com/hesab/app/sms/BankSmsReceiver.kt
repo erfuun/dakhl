@@ -19,6 +19,7 @@ class BankSmsReceiver : BroadcastReceiver() {
     if (messages.isNullOrEmpty()) return
 
     val sender = messages.first().originatingAddress.orEmpty()
+    if (!SmsSenderPrefs.shouldProcessSender(context, sender)) return
     val timestamp = messages.first().timestampMillis
     val fullBody = buildString {
       for (part in messages) {
