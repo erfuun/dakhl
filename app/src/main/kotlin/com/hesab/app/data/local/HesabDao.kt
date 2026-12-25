@@ -40,6 +40,21 @@ interface HesabDao {
   @Query("SELECT COUNT(*) FROM transactions WHERE smsHash = :smsHash")
   suspend fun countBySmsHash(smsHash: String): Int
 
+  @Query(
+    """
+    SELECT COUNT(*) FROM transactions
+    WHERE amountRial = :amountRial
+      AND type = :type
+      AND ABS(createdAtMillis - :timestampMillis) <= :windowMillis
+    """
+  )
+  suspend fun countSimilarTransactions(
+    amountRial: Long,
+    type: TransactionType,
+    timestampMillis: Long,
+    windowMillis: Long,
+  ): Int
+
   @Query("SELECT * FROM categories WHERE type = :type ORDER BY isDefault DESC, id ASC")
   suspend fun getCategoriesByType(type: TransactionType): List<CategoryEntity>
 

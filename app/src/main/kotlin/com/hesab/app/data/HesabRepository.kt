@@ -8,6 +8,8 @@ import com.hesab.app.data.local.TransactionWithCategory
 import com.hesab.app.data.model.TransactionType
 import com.hesab.app.sms.ParsedBankSms
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 sealed interface DeleteCategoryResult {
   data object Deleted : DeleteCategoryResult
@@ -44,6 +46,8 @@ interface HesabRepository {
 }
 
 class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
+  private val smsImportMutex = Mutex()
+
   override suspend fun ensureDefaultCategories() {
     if (dao.categoryCount() == 0) {
       dao.insertCategories(DefaultCategories.items)
@@ -66,27 +70,42 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
     }
   }
 
-  override suspend fun saveParsedSmsTransaction(parsed: ParsedBankSms): Boolean {
-    ensureDefaultCategories()
-    if (dao.countBySmsHash(parsed.smsHash) > 0) return false
-    val categories = dao.getCategoriesByType(parsed.type)
-    val matched =
-      categories.firstOrNull { it.name == parsed.suggestedCategoryName }
-        ?: categories.firstOrNull()
-        ?: return false
-    dao.insertTransaction(
-      TransactionEntity(
-        amountRial = parsed.amountRial,
-        type = parsed.type,
-        categoryId = matched.id,
-        note = parsed.note,
-        epochDay = parsed.epochDay,
-        createdAtMillis = parsed.timestampMillis,
-        smsHash = parsed.smsHash,
-        bankName = parsed.bankName,
+  override suspend fun saveParsedSmsTransaction(parsed: ParsedBankSms): Boolean =
+    smsImportMutex.withLock {
+      ensureDefaultCategories()
+      if (dao.countBySmsHash(parsed.smsHash) > 0) return@withLock false
+      if (
+        dao.countSimilarTransactions(
+          amountRial = parsed.amountRial,
+          type = parsed.type,
+          timestampMillis = parsed.timestampMillis,
+          windowMillis = DUPLICATE_WINDOW_MILLIS,
+        ) > 0
+      ) {
+        return@withLock false
+      }
+      val categories = dao.getCategoriesByType(parsed.type)
+      val matched =
+        categories.firstOrNull { it.name == parsed.suggestedCategoryName }
+          ?: categories.firstOrNull()
+          ?: return@withLock false
+      dao.insertTransaction(
+        TransactionEntity(
+          amountRial = parsed.amountRial,
+          type = parsed.type,
+          categoryId = matched.id,
+          note = parsed.note,
+          epochDay = parsed.epochDay,
+          createdAtMillis = parsed.timestampMillis,
+          smsHash = parsed.smsHash,
+          bankName = parsed.bankName,
+        )
       )
-    )
-    return true
+      true
+    }
+
+  companion object {
+    private const val DUPLICATE_WINDOW_MILLIS = 5 * 60_000L
   }
 
   override suspend fun deleteTransaction(transaction: TransactionEntity) {

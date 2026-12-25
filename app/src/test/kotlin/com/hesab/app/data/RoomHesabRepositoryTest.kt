@@ -6,6 +6,8 @@ import com.hesab.app.data.local.HesabDao
 import com.hesab.app.data.local.TransactionEntity
 import com.hesab.app.data.local.TransactionWithCategory
 import com.hesab.app.data.model.TransactionType
+import com.hesab.app.sms.ParsedBankSms
+import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.map
@@ -72,6 +74,41 @@ class RoomHesabRepositoryTest {
     dao.clearTransactions()
     assertEquals(DeleteCategoryResult.LastCategoryOfType, repo.deleteCategory(cat1))
   }
+
+  @Test
+  fun deduplicatesSimilarSmsAndNotificationWithinFiveMinutes() = runTest {
+    val dao = InMemoryHesabDao()
+    val repo = RoomHesabRepository(dao)
+    val baseTs = 1_798_140_000_000L
+
+    val fromSms =
+      ParsedBankSms(
+        amountRial = 1_500_000L,
+        type = TransactionType.EXPENSE,
+        suggestedCategoryName = "خرید",
+        note = "بانک ملت • پیامک خودکار",
+        epochDay = 20_000L,
+        smsHash = "hash-sms-1",
+        bankName = "بانک ملت",
+        timestampMillis = baseTs,
+      )
+    // Same transaction arriving 90 seconds later via Notification Listener with a different hash
+    val fromNotification =
+      fromSms.copy(
+        smsHash = "hash-notif-2",
+        timestampMillis = baseTs + 90_000L,
+      )
+    // Legitimate separate transaction 20 minutes later with the same amount
+    val laterPurchase =
+      fromSms.copy(
+        smsHash = "hash-sms-3",
+        timestampMillis = baseTs + 20 * 60_000L,
+      )
+
+    assertTrue(repo.saveParsedSmsTransaction(fromSms))
+    assertFalse(repo.saveParsedSmsTransaction(fromNotification))
+    assertTrue(repo.saveParsedSmsTransaction(laterPurchase))
+  }
 }
 
 private class InMemoryHesabDao : HesabDao {
@@ -101,6 +138,18 @@ private class InMemoryHesabDao : HesabDao {
 
   override suspend fun countBySmsHash(smsHash: String): Int =
     transactions.value.count { it.smsHash == smsHash }
+
+  override suspend fun countSimilarTransactions(
+    amountRial: Long,
+    type: TransactionType,
+    timestampMillis: Long,
+    windowMillis: Long,
+  ): Int =
+    transactions.value.count { tx ->
+      tx.amountRial == amountRial &&
+        tx.type == type &&
+        abs(tx.createdAtMillis - timestampMillis) <= windowMillis
+    }
 
   override suspend fun getCategoriesByType(type: TransactionType): List<CategoryEntity> =
     categories.value.filter { it.type == type }

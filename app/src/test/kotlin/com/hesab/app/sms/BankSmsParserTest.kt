@@ -145,4 +145,34 @@ class BankSmsParserTest {
     assertNotNull(resalat)
     assertEquals("بانک رسالت", resalat!!.bankName)
   }
+
+  @Test
+  fun ignoresUnpaidMobileBillNoticeWithPhoneNumber() {
+    val billNotice =
+      """
+      مشترک گرامی 913476502
+      قبض میان دوره شما صادر شد.
+      مبلغ قابل پرداخت: 120,000 ریال
+      شناسه قبض: 847291038472
+      """
+        .trimIndent()
+
+    assertNull(BankSmsParser.parse("MCI", billNotice, sampleTs, tehran))
+  }
+
+  @Test
+  fun doesNotParsePhoneNumberAsAmountInPaidMobileBillSms() {
+    val paidBillSms =
+      "بانک ملت\nپرداخت قبض همراه 913476502 به مبلغ 120,000 ریال با موفقیت پرداخت شد."
+    val parsed = BankSmsParser.parse("+98200040", paidBillSms, sampleTs, tehran)
+    assertNotNull(parsed)
+    assertEquals(120_000L, parsed!!.amountRial)
+    assertEquals(TransactionType.EXPENSE, parsed.type)
+
+    val singleLineWithZeroPrefix =
+      "پرداخت قبض شماره 09134765021 شماره پیگیری 847291038 مبلغ 250000 ریال"
+    val parsed2 = BankSmsParser.parse("+98200040", singleLineWithZeroPrefix, sampleTs, tehran)
+    assertNotNull(parsed2)
+    assertEquals(250_000L, parsed2!!.amountRial)
+  }
 }
