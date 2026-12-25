@@ -21,8 +21,10 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -59,6 +61,7 @@ import com.hesab.app.ui.theme.AppleTheme
 import com.hesab.app.util.CurrencyUnit
 import com.hesab.app.util.JalaliCalendar
 import com.hesab.app.util.formatAmount
+import com.hesab.app.util.formatTime
 import com.hesab.app.util.normalizeDigits
 import com.hesab.app.util.parseUserAmountToRial
 import com.hesab.app.util.rialToUnitAmount
@@ -71,7 +74,7 @@ fun TransactionSheet(
   categories: List<CategoryEntity>,
   currencyUnit: CurrencyUnit,
   onDismiss: () -> Unit,
-  onSave: (Long, String, TransactionType, Long, String, Long) -> Boolean,
+  onSave: (Long, String, TransactionType, Long, String, Long, Long, String?, String?) -> Boolean,
   onDelete: (TransactionEntity) -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -84,9 +87,14 @@ fun TransactionSheet(
     )
   }
   var note by remember { mutableStateOf(initial?.transaction?.note ?: "") }
+  var bankName by remember { mutableStateOf(initial?.transaction?.bankName ?: "") }
   var epochDay by remember {
     mutableLongStateOf(initial?.transaction?.epochDay ?: LocalDate.now().toEpochDay())
   }
+  var createdAtMillis by remember {
+    mutableLongStateOf(initial?.transaction?.createdAtMillis ?: System.currentTimeMillis())
+  }
+  val smsHash = initial?.transaction?.smsHash
   var selectedCategoryId by remember { mutableLongStateOf(initial?.category?.id ?: 0L) }
   var errorText by remember { mutableStateOf<String?>(null) }
 
@@ -144,6 +152,9 @@ fun TransactionSheet(
                 selectedCategoryId,
                 note,
                 epochDay,
+                createdAtMillis,
+                bankName.trim().takeIf { it.isNotEmpty() },
+                smsHash,
               )
             if (!ok) {
               errorText = "لطفاً مبلغ معتبر وارد کنید"
@@ -262,6 +273,98 @@ fun TransactionSheet(
                 tint = colors.systemBlue,
               )
             }
+          }
+        }
+
+        AppleHairlineDivider(insetStart = 16.dp)
+
+        // Time Row
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+          horizontalArrangement = Arrangement.SpaceBetween,
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Schedule,
+              contentDescription = null,
+              tint = colors.systemBlue,
+              modifier = Modifier.size(18.dp),
+            )
+            Column {
+              Text(
+                text = "ساعت تراکنش",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.secondaryLabel,
+              )
+              Text(
+                text = formatTime(createdAtMillis),
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = colors.label,
+              )
+            }
+          }
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { createdAtMillis -= 15L * 60_000L }) {
+              Icon(
+                Icons.Rounded.ChevronRight,
+                contentDescription = "۱۵ دقیقه قبل",
+                tint = colors.systemBlue,
+              )
+            }
+            IconButton(onClick = { createdAtMillis += 15L * 60_000L }) {
+              Icon(
+                Icons.Rounded.ChevronLeft,
+                contentDescription = "۱۵ دقیقه بعد",
+                tint = colors.systemBlue,
+              )
+            }
+          }
+        }
+
+        AppleHairlineDivider(insetStart = 16.dp)
+
+        // Bank Name Row
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.AccountBalance,
+            contentDescription = null,
+            tint = colors.systemBlue,
+            modifier = Modifier.size(18.dp),
+          )
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "بانک",
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.secondaryLabel,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            BasicTextField(
+              value = bankName,
+              onValueChange = { bankName = it },
+              singleLine = true,
+              textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.label),
+              cursorBrush = SolidColor(colors.systemBlue),
+              modifier = Modifier.fillMaxWidth(),
+              decorationBox = { inner ->
+                if (bankName.isEmpty()) {
+                  Text(
+                    text = "نام بانک (اختیاری)",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.tertiaryLabel,
+                  )
+                }
+                inner()
+              },
+            )
           }
         }
 

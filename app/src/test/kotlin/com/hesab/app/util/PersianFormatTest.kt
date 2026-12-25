@@ -1,5 +1,7 @@
 package com.hesab.app.util
 
+import java.time.LocalDateTime
+import java.time.ZoneId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -25,5 +27,12 @@ class PersianFormatTest {
     assertEquals("۱٬۵۰۰٬۰۰۰ ریال", formatAmount(1_500_000L, CurrencyUnit.RIAL))
     assertEquals("\u200E−۵۰٬۰۰۰ تومان", formatAmount(-500_000L, CurrencyUnit.TOMAN))
     assertEquals("\u200E+۵۰٬۰۰۰ تومان", formatAmount(500_000L, CurrencyUnit.TOMAN, showSign = true))
+  }
+
+  @Test
+  fun formatsTimeInPersianDigits() {
+    val tehran = ZoneId.of("Asia/Tehran")
+    val millis = LocalDateTime.of(2026, 12, 24, 14, 5).atZone(tehran).toInstant().toEpochMilli()
+    assertEquals("۱۴:۰۵", formatTime(millis, tehran))
   }
 }

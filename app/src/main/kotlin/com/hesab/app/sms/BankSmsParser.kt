@@ -13,6 +13,8 @@ data class ParsedBankSms(
   val note: String,
   val epochDay: Long,
   val smsHash: String,
+  val bankName: String? = null,
+  val timestampMillis: Long = System.currentTimeMillis(),
 )
 
 object BankSmsParser {
@@ -50,28 +52,148 @@ object BankSmsParser {
   private val AMOUNT_LINE_KEYWORDS =
     listOf("مبلغ", "برداشت", "واریز", "خرید", "پرداخت", "کسر", "انتقال", "شارژ", "قبض", "ریال", "تومان", "تومن")
 
-  private val KNOWN_BANKS =
+  private val EXPLICIT_BANK_ALIASES =
     listOf(
-      "بلوبانک" to listOf("بلوبانک", "بلو بانک", "blubank", "blu"),
-      "بانک ملت" to listOf("بانک ملت", "ملت", "mellat"),
-      "بانک ملی" to listOf("بانک ملی", "ملی ایران", "bmi", "melli"),
-      "بانک سامان" to listOf("بانک سامان", "سامان", "saman"),
-      "بانک پاسارگاد" to listOf("پاسارگاد", "pasargad"),
-      "بانک تجارت" to listOf("تجارت", "tejarat"),
-      "بانک صادرات" to listOf("صادرات", "saderat"),
-      "بانک سپه" to listOf("بانک سپه", "سپه", "sepah"),
-      "بانک کشاورزی" to listOf("کشاورزی", "keshavarzi"),
-      "بانک آینده" to listOf("آینده", "ayandeh"),
-      "بانک شهر" to listOf("بانک شهر", "shahr"),
-      "بانک رفاه" to listOf("بانک رفاه", "رفاه کارگران", "refah"),
-      "بانک مسکن" to listOf("مسکن", "maskan"),
-      "بانک پارسیان" to listOf("پارسیان", "parsian"),
-      "بانک اقتصاد نوین" to listOf("اقتصاد نوین", "enbank"),
-      "بانک سینا" to listOf("بانک سینا", "sina"),
-      "بانک دی" to listOf("بانک دی", "daybank"),
-      "بانک گردشگری" to listOf("گردشگری", "tourism"),
+      "بلوبانک" to listOf("بلوبانک", "بلو بانک", "blubank", "blu bank"),
       "ویپاد" to listOf("ویپاد", "wepod"),
+      "بانکینو" to listOf("بانکینو", "bankino"),
+      "امیدبانک" to listOf("امیدبانک", "امید بانک", "omidbank"),
+      "بانک ملت" to listOf("بانک ملت", "mellat", "bankmellat", "behpardakht"),
+      "بانک ملی" to listOf("بانک ملی", "ملی ایران", "melli", "bankmelli", "bmi", "بام ملی"),
+      "بانک سامان" to listOf("بانک سامان", "saman", "samanbank", "sb24"),
+      "بانک پاسارگاد" to listOf("بانک پاسارگاد", "pasargad", "bpi"),
+      "بانک تجارت" to listOf("بانک تجارت", "tejarat", "tejaratbank"),
+      "بانک صادرات" to listOf("بانک صادرات", "saderat", "bsi"),
+      "بانک سپه" to listOf("بانک سپه", "sepah", "banksepah"),
+      "بانک کشاورزی" to listOf("بانک کشاورزی", "keshavarzi", "bki"),
+      "بانک آینده" to listOf("بانک آینده", "ayandeh", "ba24"),
+      "بانک شهر" to listOf("بانک شهر", "shahrbank", "shahr bank", "citybank"),
+      "بانک رفاه" to listOf("بانک رفاه", "رفاه کارگران", "refah", "refahbank"),
+      "بانک مسکن" to listOf("بانک مسکن", "maskan", "bankmaskan"),
+      "بانک پارسیان" to listOf("بانک پارسیان", "parsian", "pec"),
+      "بانک اقتصاد نوین" to listOf("بانک اقتصاد نوین", "اقتصاد نوین", "enbank", "eghtesad"),
+      "بانک سینا" to listOf("بانک سینا", "sinabank", "sina bank"),
+      "بانک دی" to listOf("بانک دی", "daybank", "day bank"),
+      "بانک گردشگری" to listOf("بانک گردشگری", "tourismbank", "tourism bank", "gardeshgari"),
+      "بانک مهر ایران" to
+        listOf("بانک مهر ایران", "قرض الحسنه مهر", "مهر ایران", "mehriran", "qmb"),
+      "بانک رسالت" to listOf("بانک رسالت", "قرض الحسنه رسالت", "resalat", "rqbank"),
+      "بانک کارآفرین" to listOf("بانک کارآفرین", "کارآفرین", "karafarin"),
+      "پست بانک" to listOf("پست بانک", "postbank", "post bank"),
+      "بانک ایران زمین" to listOf("بانک ایران زمین", "ایران زمین", "iranzamin", "izbank"),
+      "بانک خاورمیانه" to listOf("بانک خاورمیانه", "خاورمیانه", "middleeast", "khavarmianeh"),
+      "بانک سرمایه" to listOf("بانک سرمایه", "sarmayeh", "sarmaye"),
+      "مؤسسه اعتباری ملل" to listOf("موسسه اعتباری ملل", "بانک ملل", "melal"),
+      "بانک توسعه تعاون" to listOf("بانک توسعه تعاون", "توسعه تعاون", "ttbank"),
+      "بانک صنعت و معدن" to listOf("بانک صنعت و معدن", "صنعت و معدن", "bim"),
+      "بانک توسعه صادرات" to listOf("بانک توسعه صادرات", "توسعه صادرات", "edbi"),
     )
+
+  private val SHORT_CODE_BANKS =
+    mapOf(
+      "200040" to "بانک ملت",
+      "2000400" to "بانک ملت",
+      "20004000" to "بانک ملت",
+      "20002010" to "بلوبانک",
+      "200020100" to "بلوبانک",
+      "200014" to "بانک ملی",
+      "2000140" to "بانک ملی",
+      "20001440" to "بانک ملی",
+      "300014" to "بانک ملی",
+      "200033" to "بانک پاسارگاد",
+      "300033" to "بانک پاسارگاد",
+      "200024" to "بانک سپه",
+      "300024" to "بانک سپه",
+      "20002400" to "بانک سپه",
+      "200060" to "بانک کشاورزی",
+      "300060" to "بانک کشاورزی",
+      "200090" to "بانک آینده",
+      "30009010" to "بانک آینده",
+      "3000722" to "بانک صادرات",
+      "2000722" to "بانک صادرات",
+      "3000811" to "بانک تجارت",
+      "2000811" to "بانک تجارت",
+      "200050" to "بانک پارسیان",
+      "300050" to "بانک پارسیان",
+      "200080" to "بانک رفاه",
+      "300080" to "بانک رفاه",
+      "30001818" to "بانک سامان",
+      "20001818" to "بانک سامان",
+      "200016" to "بانک مسکن",
+      "300016" to "بانک مسکن",
+      "200070" to "بانک شهر",
+      "300070" to "بانک شهر",
+      "200099" to "بانک سینا",
+      "300099" to "بانک سینا",
+      "200041" to "بانک مهر ایران",
+      "300041" to "بانک مهر ایران",
+      "200042" to "بانک رسالت",
+      "300042" to "بانک رسالت",
+    )
+
+  // 8-digit prefixes checked before 6-digit Shaparak BINs (e.g. BluBank vs Saman)
+  private val CARD_BIN_BANKS =
+    listOf(
+      "62198619" to "بلوبانک",
+      "610433" to "بانک ملت",
+      "603799" to "بانک ملی",
+      "621986" to "بانک سامان",
+      "502229" to "بانک پاسارگاد",
+      "585983" to "بانک تجارت",
+      "627353" to "بانک تجارت",
+      "603769" to "بانک صادرات",
+      "589210" to "بانک سپه",
+      "627381" to "بانک سپه",
+      "636949" to "بانک سپه",
+      "505801" to "بانک سپه",
+      "639599" to "بانک سپه",
+      "603770" to "بانک کشاورزی",
+      "639217" to "بانک کشاورزی",
+      "636214" to "بانک آینده",
+      "504706" to "بانک شهر",
+      "502806" to "بانک شهر",
+      "589463" to "بانک رفاه",
+      "628023" to "بانک مسکن",
+      "622106" to "بانک پارسیان",
+      "627884" to "بانک پارسیان",
+      "639194" to "بانک پارسیان",
+      "627412" to "بانک اقتصاد نوین",
+      "639346" to "بانک سینا",
+      "502938" to "بانک دی",
+      "505416" to "بانک گردشگری",
+      "606373" to "بانک مهر ایران",
+      "504172" to "بانک رسالت",
+      "627488" to "بانک کارآفرین",
+      "502910" to "بانک کارآفرین",
+      "627760" to "پست بانک",
+      "505785" to "بانک ایران زمین",
+      "585947" to "بانک خاورمیانه",
+      "639607" to "بانک سرمایه",
+      "606256" to "مؤسسه اعتباری ملل",
+      "628157" to "مؤسسه اعتباری ملل",
+      "502908" to "بانک توسعه تعاون",
+      "627961" to "بانک صنعت و معدن",
+      "627648" to "بانک توسعه صادرات",
+    )
+
+  private val STANDALONE_PERSIAN_BANK_KEYWORDS =
+    listOf(
+      "بانک ملت" to "ملت",
+      "بانک سامان" to "سامان",
+      "بانک پاسارگاد" to "پاسارگاد",
+      "بانک تجارت" to "تجارت",
+      "بانک صادرات" to "صادرات",
+      "بانک سپه" to "سپه",
+      "بانک کشاورزی" to "کشاورزی",
+      "بانک پارسیان" to "پارسیان",
+      "بانک گردشگری" to "گردشگری",
+      "بانک رفاه" to "رفاه",
+      "بانک سینا" to "سینا",
+      "بانک رسالت" to "رسالت",
+      "بانک سرمایه" to "سرمایه",
+    )
+
+  private val CARD_CANDIDATE_REGEX = Regex("""(?<!\d)(\d{4}[-\s]?\d{2,4}(?:[-\s*]?\d{0,4}){1,3})(?!\d)""")
 
   private val NUMBER_REGEX = Regex("""([+-]?)\s*(\d{1,3}(?:[,٬\.]\d{3})+|\d{4,12})""")
 
@@ -109,6 +231,8 @@ object BankSmsParser {
       note = note,
       epochDay = epochDay,
       smsHash = hash,
+      bankName = bankName,
+      timestampMillis = timestampMillis,
     )
   }
 
@@ -116,8 +240,11 @@ object BankSmsParser {
     val sb = StringBuilder(text.length)
     for (ch in text) {
       when (ch) {
-        'ي' -> sb.append('ی')
+        'ي', 'ئ' -> sb.append('ی')
         'ك' -> sb.append('ک')
+        'ة' -> sb.append('ه')
+        'أ', 'إ' -> sb.append('ا')
+        '\u200C' -> sb.append(' ')
         in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
         in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
         else -> sb.append(ch)
@@ -209,11 +336,50 @@ object BankSmsParser {
   }
 
   private fun detectBankName(normalizedSender: String, lowerBody: String): String? {
-    val combined = "${normalizedSender.lowercase()} $lowerBody"
-    for ((displayName, aliases) in KNOWN_BANKS) {
-      if (aliases.any { combined.contains(it) }) return displayName
+    val senderLower = normalizedSender.lowercase()
+    val combined = "$senderLower $lowerBody"
+
+    // 1. Explicit full Persian bank names & word-bounded English sender/brand aliases
+    for ((displayName, aliases) in EXPLICIT_BANK_ALIASES) {
+      if (aliases.any { alias -> containsBankAlias(combined, alias) }) {
+        return displayName
+      }
     }
+
+    // 2. Known Iranian bank SMS numeric short codes
+    val senderDigits = normalizeDigits(normalizedSender).removePrefix("0098").removePrefix("98")
+    if (senderDigits.isNotEmpty()) {
+      SHORT_CODE_BANKS[senderDigits]?.let { return it }
+    }
+
+    // 3. Shaparak 6/8-digit card BIN prefixes in the SMS body (e.g. 6104-33**-****-1234)
+    for (match in CARD_CANDIDATE_REGEX.findAll(lowerBody)) {
+      val digits = normalizeDigits(match.value)
+      if (digits.length < 6) continue
+      for ((bin, bankName) in CARD_BIN_BANKS) {
+        if (digits.startsWith(bin)) return bankName
+      }
+    }
+
+    // 4. Standalone Persian bank keywords matched strictly on Persian word boundaries
+    //    (prevents e.g. "سامانه" from matching "سامان")
+    for ((displayName, keyword) in STANDALONE_PERSIAN_BANK_KEYWORDS) {
+      val regex = Regex("""(?<![\u0600-\u06FF])${Regex.escape(keyword)}(?![\u0600-\u06FF])""")
+      if (regex.containsMatchIn(combined)) {
+        return displayName
+      }
+    }
+
     return null
+  }
+
+  private fun containsBankAlias(text: String, alias: String): Boolean {
+    val isAscii = alias.all { it.code < 128 }
+    return if (isAscii) {
+      Regex("""(?<![a-z0-9])${Regex.escape(alias)}(?![a-z0-9])""").containsMatchIn(text)
+    } else {
+      text.contains(alias)
+    }
   }
 
   private fun guessCategoryName(lowerBody: String, type: TransactionType): String {

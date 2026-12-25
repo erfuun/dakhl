@@ -81,7 +81,9 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
         categoryId = matched.id,
         note = parsed.note,
         epochDay = parsed.epochDay,
+        createdAtMillis = parsed.timestampMillis,
         smsHash = parsed.smsHash,
+        bankName = parsed.bankName,
       )
     )
     return true
