@@ -22,6 +22,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,7 +58,11 @@ import com.hesab.app.ui.components.AppleHairlineDivider
 import com.hesab.app.ui.components.AppleSectionHeader
 import com.hesab.app.ui.components.AppleSegmentedControl
 import com.hesab.app.ui.theme.AppleTheme
+import com.hesab.app.util.JalaliCalendar
+import com.hesab.app.util.formatTime
 import com.hesab.app.util.toPersianDigits
+import java.time.Instant
+import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -77,6 +83,7 @@ fun SenderManagerSheet(
   }
   var manualInput by remember { mutableStateOf("") }
   var recentSenders by remember { mutableStateOf<List<RecentSmsSender>>(emptyList()) }
+  var expandedSender by remember { mutableStateOf<String?>(null) }
   val hasSmsPermission = remember { AutoTrackPrefs.hasSmsPermissions(context) }
 
   LaunchedEffect(hasSmsPermission) {
@@ -305,57 +312,129 @@ fun SenderManagerSheet(
                   else -> "مجاز کن"
                 }
 
-              Row(
+              val isExpanded = expandedSender == item.normalizedAddress
+              val latestMessage = item.recentMessages.firstOrNull()
+
+              Column(
                 modifier =
                   Modifier.fillMaxWidth()
                     .clickable {
-                      if (isBlockMode) {
-                        if (isInActiveList) {
-                          SmsSenderPrefs.removeBlockedSender(context, item.normalizedAddress)
-                        } else {
-                          SmsSenderPrefs.addBlockedSender(context, item.normalizedAddress)
-                        }
-                      } else {
-                        if (isInActiveList) {
-                          SmsSenderPrefs.removeAllowedSender(context, item.normalizedAddress)
-                        } else {
-                          SmsSenderPrefs.addAllowedSender(context, item.normalizedAddress)
-                        }
-                      }
-                      refreshLists()
+                      expandedSender = if (isExpanded) null else item.normalizedAddress
                     }
                     .padding(horizontal = 16.dp, vertical = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
               ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Row(
+                  modifier = Modifier.fillMaxWidth(),
+                  verticalAlignment = Alignment.CenterVertically,
+                ) {
+                  Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      Text(
+                        text = item.displayAddress,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                      )
+                      if (item.recentMessages.isNotEmpty()) {
+                        Icon(
+                          imageVector =
+                            if (isExpanded) Icons.Rounded.ExpandLess
+                            else Icons.Rounded.ExpandMore,
+                          contentDescription = if (isExpanded) "بستن پیام‌ها" else "نمایش پیام‌ها",
+                          tint = colors.tertiaryLabel,
+                          modifier = Modifier.size(16.dp),
+                        )
+                      }
+                    }
+                    Text(
+                      text = "${toPersianDigits(item.messageCount.toString())} پیامک",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.secondaryLabel,
+                    )
+                  }
+                  Spacer(modifier = Modifier.width(8.dp))
+                  Box(
+                    modifier =
+                      Modifier.clip(RoundedCornerShape(8.dp))
+                        .background(
+                          if (isInActiveList) chipColor.copy(alpha = 0.16f)
+                          else colors.secondaryFill
+                        )
+                        .clickable {
+                          if (isBlockMode) {
+                            if (isInActiveList) {
+                              SmsSenderPrefs.removeBlockedSender(context, item.normalizedAddress)
+                            } else {
+                              SmsSenderPrefs.addBlockedSender(context, item.normalizedAddress)
+                            }
+                          } else {
+                            if (isInActiveList) {
+                              SmsSenderPrefs.removeAllowedSender(context, item.normalizedAddress)
+                            } else {
+                              SmsSenderPrefs.addAllowedSender(context, item.normalizedAddress)
+                            }
+                          }
+                          refreshLists()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                  ) {
+                    Text(
+                      text = chipLabel,
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.SemiBold,
+                      color = chipColor,
+                    )
+                  }
+                }
+
+                // Always show a compact snippet of the latest message when collapsed
+                if (!isExpanded && latestMessage != null) {
                   Text(
-                    text = item.displayAddress,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.label,
-                    maxLines = 1,
+                    text = latestMessage.body.replace('\n', ' '),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.secondaryLabel,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                   )
-                  Text(
-                    text = "${toPersianDigits(item.messageCount.toString())} پیامک",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.secondaryLabel,
-                  )
                 }
-                Box(
-                  modifier =
-                    Modifier.clip(RoundedCornerShape(8.dp))
-                      .background(
-                        if (isInActiveList) chipColor.copy(alpha = 0.16f) else colors.secondaryFill
-                      )
-                      .padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                  Text(
-                    text = chipLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = chipColor,
-                  )
+
+                // Expanded view: show up to 3 most recent full messages with Jalali date + time
+                if (isExpanded && item.recentMessages.isNotEmpty()) {
+                  Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    for (msg in item.recentMessages) {
+                      val localDate =
+                        Instant.ofEpochMilli(msg.timestampMillis)
+                          .atZone(ZoneId.systemDefault())
+                          .toLocalDate()
+                      val dateLabel =
+                        "${JalaliCalendar.fromGregorian(localDate).formatShort()} • ${formatTime(msg.timestampMillis)}"
+                      Column(
+                        modifier =
+                          Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.secondaryFill)
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                      ) {
+                        Text(
+                          text = dateLabel,
+                          style = MaterialTheme.typography.labelSmall,
+                          color = colors.tertiaryLabel,
+                        )
+                        Text(
+                          text = msg.body,
+                          style = MaterialTheme.typography.bodySmall,
+                          color = colors.label,
+                        )
+                      }
+                    }
+                  }
                 }
               }
               if (index < recentSenders.lastIndex) {
