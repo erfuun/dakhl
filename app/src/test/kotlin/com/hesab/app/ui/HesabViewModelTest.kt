@@ -302,4 +302,15 @@ private class FakeHesabRepository : HesabRepository {
     categories.value = categories.value.filterNot { it.id == category.id }
     return DeleteCategoryResult.Deleted
   }
+
+  override fun observeLoans(): Flow<List<com.hesab.app.data.local.LoanWithInstallments>> =
+    MutableStateFlow(emptyList())
+
+  override suspend fun saveLoan(loan: com.hesab.app.data.local.LoanEntity): Long = 1L
+
+  override suspend fun deleteLoan(loan: com.hesab.app.data.local.LoanEntity) {}
+
+  override suspend fun markInstallmentPaid(installmentId: Long): Boolean = true
+
+  override suspend fun unmarkInstallmentPaid(installmentId: Long) {}
 }

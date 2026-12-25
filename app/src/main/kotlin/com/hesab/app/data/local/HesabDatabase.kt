@@ -19,8 +19,14 @@ class HesabConverters {
 }
 
 @Database(
-  entities = [CategoryEntity::class, TransactionEntity::class],
-  version = 4,
+  entities =
+    [
+      CategoryEntity::class,
+      TransactionEntity::class,
+      LoanEntity::class,
+      LoanInstallmentEntity::class,
+    ],
+  version = 5,
   exportSchema = false,
 )
 @TypeConverters(HesabConverters::class)
@@ -54,6 +60,58 @@ abstract class HesabDatabase : RoomDatabase() {
         }
       }
 
+    private val MIGRATION_4_5 =
+      object : Migration(4, 5) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `loans` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `title` TEXT NOT NULL,
+              `monthlyAmountRial` INTEGER NOT NULL,
+              `startEpochDay` INTEGER NOT NULL,
+              `endEpochDay` INTEGER NOT NULL,
+              `categoryId` INTEGER NOT NULL,
+              `bankName` TEXT,
+              `note` TEXT NOT NULL,
+              `createdAtMillis` INTEGER NOT NULL,
+              FOREIGN KEY(`categoryId`) REFERENCES `categories`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT
+            )
+            """
+              .trimIndent()
+          )
+          db.execSQL("CREATE INDEX IF NOT EXISTS `index_loans_categoryId` ON `loans` (`categoryId`)")
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `loan_installments` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `loanId` INTEGER NOT NULL,
+              `installmentNumber` INTEGER NOT NULL,
+              `jalaliYear` INTEGER NOT NULL,
+              `jalaliMonth` INTEGER NOT NULL,
+              `dueEpochDay` INTEGER NOT NULL,
+              `amountRial` INTEGER NOT NULL,
+              `isPaid` INTEGER NOT NULL,
+              `paidAtMillis` INTEGER,
+              `linkedTransactionId` INTEGER,
+              FOREIGN KEY(`loanId`) REFERENCES `loans`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE,
+              FOREIGN KEY(`linkedTransactionId`) REFERENCES `transactions`(`id`) ON UPDATE NO ACTION ON DELETE SET NULL
+            )
+            """
+              .trimIndent()
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_loan_installments_loanId` ON `loan_installments` (`loanId`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_loan_installments_linkedTransactionId` ON `loan_installments` (`linkedTransactionId`)"
+          )
+          db.execSQL(
+            "CREATE INDEX IF NOT EXISTS `index_loan_installments_dueEpochDay` ON `loan_installments` (`dueEpochDay`)"
+          )
+        }
+      }
+
     fun getInstance(context: Context): HesabDatabase =
       instance
         ?: synchronized(this) {
@@ -63,7 +121,7 @@ abstract class HesabDatabase : RoomDatabase() {
                 HesabDatabase::class.java,
                 "hesab.db",
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
               .build()
               .also { instance = it }
         }

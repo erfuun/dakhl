@@ -8,6 +8,9 @@ import com.hesab.app.analytics.MonthlyAnalyticsEngine
 import com.hesab.app.data.DeleteCategoryResult
 import com.hesab.app.data.HesabRepository
 import com.hesab.app.data.local.CategoryEntity
+import com.hesab.app.data.local.LoanEntity
+import com.hesab.app.data.local.LoanInstallmentEntity
+import com.hesab.app.data.local.LoanWithInstallments
 import com.hesab.app.data.local.TransactionEntity
 import com.hesab.app.data.local.TransactionWithCategory
 import com.hesab.app.data.model.TransactionType
@@ -66,6 +69,15 @@ class HesabViewModel(
       val (startDay, endDay) = MonthlyAnalyticsEngine.historyWindowRange(month)
       repository.observeTransactionsInRange(startDay, endDay)
     }
+
+  val loans: StateFlow<List<LoanWithInstallments>> =
+    repository
+      .observeLoans()
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = emptyList(),
+      )
 
   val analytics: StateFlow<MonthlyAnalytics> =
     combine(selectedMonth, historyTransactions) { month, transactions ->
@@ -233,6 +245,61 @@ class HesabViewModel(
         }
         DeleteCategoryResult.LastCategoryOfType -> {
           snackbarMessage.value = "حداقل یک دسته‌بندی برای هر نوع تراکنش باید وجود داشته باشد."
+        }
+      }
+    }
+  }
+
+  fun saveLoan(
+    id: Long,
+    title: String,
+    monthlyAmountInput: String,
+    startEpochDay: Long,
+    endEpochDay: Long,
+    categoryId: Long,
+    bankName: String?,
+    note: String,
+  ): Boolean {
+    val trimmedTitle = title.trim()
+    if (trimmedTitle.isEmpty()) return false
+    val amountRial = parseUserAmountToRial(monthlyAmountInput, currencyUnit.value) ?: return false
+    if (categoryId <= 0L || endEpochDay < startEpochDay) return false
+    val cleanedBank = bankName?.trim()?.takeIf { it.isNotEmpty() }
+    viewModelScope.launch {
+      repository.saveLoan(
+        LoanEntity(
+          id = id,
+          title = trimmedTitle,
+          monthlyAmountRial = amountRial,
+          startEpochDay = startEpochDay,
+          endEpochDay = endEpochDay,
+          categoryId = categoryId,
+          bankName = cleanedBank,
+          note = note.trim(),
+        )
+      )
+      snackbarMessage.value =
+        if (id == 0L) "وام «$trimmedTitle» ثبت شد." else "وام «$trimmedTitle» ویرایش شد."
+    }
+    return true
+  }
+
+  fun deleteLoan(loan: LoanEntity) {
+    viewModelScope.launch {
+      repository.deleteLoan(loan)
+      snackbarMessage.value = "وام «${loan.title}» حذف شد."
+    }
+  }
+
+  fun toggleInstallmentPaid(installment: LoanInstallmentEntity) {
+    viewModelScope.launch {
+      if (installment.isPaid) {
+        repository.unmarkInstallmentPaid(installment.id)
+        snackbarMessage.value = "پرداخت قسط لغو شد."
+      } else {
+        val marked = repository.markInstallmentPaid(installment.id)
+        if (marked) {
+          snackbarMessage.value = "قسط به‌عنوان پرداخت‌شده ثبت شد."
         }
       }
     }

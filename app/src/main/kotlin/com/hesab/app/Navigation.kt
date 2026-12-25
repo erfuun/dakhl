@@ -30,6 +30,7 @@ import com.hesab.app.ui.HesabViewModel
 import com.hesab.app.ui.analytics.AnalyticsScreen
 import com.hesab.app.ui.categories.CategoriesScreen
 import com.hesab.app.ui.home.HomeScreen
+import com.hesab.app.ui.loans.LoansScreen
 import com.hesab.app.ui.theme.AppleTheme
 
 @Composable
@@ -39,6 +40,7 @@ fun MainNavigation() {
   val viewModel: HesabViewModel = viewModel(factory = HesabViewModel.factory(app.repository))
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val analytics by viewModel.analytics.collectAsStateWithLifecycle()
+  val loans by viewModel.loans.collectAsStateWithLifecycle()
   val backStack = rememberNavBackStack(HomeRoute)
 
   Crossfade(targetState = uiState.isLoading, label = "app_loading_transition") { loading ->
@@ -58,6 +60,7 @@ fun MainNavigation() {
                 onToggleCurrency = viewModel::toggleCurrencyUnit,
                 onOpenCategories = { backStack.add(CategoriesRoute) },
                 onOpenAnalytics = { backStack.add(AnalyticsRoute) },
+                onOpenLoans = { backStack.add(LoansRoute) },
                 onSaveTransaction = viewModel::saveTransaction,
                 onDeleteTransaction = viewModel::deleteTransaction,
                 onShowMessage = viewModel::showSnackbar,
@@ -83,6 +86,19 @@ fun MainNavigation() {
                 onPreviousMonth = viewModel::previousMonth,
                 onNextMonth = viewModel::nextMonth,
                 onToggleCurrency = viewModel::toggleCurrencyUnit,
+              )
+            }
+            entry<LoansRoute> {
+              LoansScreen(
+                loans = loans,
+                categories = uiState.categories,
+                currencyUnit = uiState.currencyUnit,
+                snackbarMessage = uiState.snackbarMessage,
+                onBack = { backStack.removeLastOrNull() },
+                onSaveLoan = viewModel::saveLoan,
+                onDeleteLoan = viewModel::deleteLoan,
+                onToggleInstallmentPaid = viewModel::toggleInstallmentPaid,
+                onSnackbarShown = viewModel::clearSnackbar,
               )
             }
           },
