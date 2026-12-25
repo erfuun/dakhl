@@ -15,12 +15,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MarkEmailRead
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -32,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,11 +49,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hesab.app.HesabApplication
 import com.hesab.app.sms.AutoTrackPrefs
+import com.hesab.app.sms.BankSmsParser
 import com.hesab.app.sms.SmsInboxScanner
 import com.hesab.app.ui.components.AppleGroupedCard
 import com.hesab.app.ui.components.AppleHairlineDivider
@@ -63,27 +76,47 @@ fun AutoTrackSheet(
   onMessage: (String) -> Unit,
 ) {
   val context = LocalContext.current
+  val lifecycleOwner = LocalLifecycleOwner.current
   val app = context.applicationContext as HesabApplication
   val scope = rememberCoroutineScope()
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val colors = AppleTheme.colors
 
-  var hasPermission by remember { mutableStateOf(AutoTrackPrefs.hasSmsPermissions(context)) }
-  var isEnabled by remember { mutableStateOf(AutoTrackPrefs.isEnabled(context)) }
+  var hasSmsPermission by remember { mutableStateOf(AutoTrackPrefs.hasSmsPermissions(context)) }
+  var isSmsEnabled by remember { mutableStateOf(AutoTrackPrefs.isEnabled(context)) }
+  var hasNotificationAccess by remember {
+    mutableStateOf(AutoTrackPrefs.hasNotificationAccess(context))
+  }
+  var isNotificationEnabled by remember {
+    mutableStateOf(AutoTrackPrefs.isNotificationEnabled(context))
+  }
   var isScanning by remember { mutableStateOf(false) }
+  var pastedSms by remember { mutableStateOf("") }
 
   val permissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-      hasPermission = AutoTrackPrefs.hasSmsPermissions(context)
-      if (hasPermission) {
+      hasSmsPermission = AutoTrackPrefs.hasSmsPermissions(context)
+      if (hasSmsPermission) {
         AutoTrackPrefs.setEnabled(context, true)
-        isEnabled = true
+        isSmsEnabled = true
         onStatusChanged()
         onMessage("ردیابی خودکار پیامک بانکی فعال شد.")
       } else {
-        onMessage("برای ثبت خودکار، دسترسی پیامک لازم است.")
+        onMessage("برای ثبت خودکار پیامک، دسترسی پیامک لازم است.")
       }
     }
+
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        hasNotificationAccess = AutoTrackPrefs.hasNotificationAccess(context)
+        hasSmsPermission = AutoTrackPrefs.hasSmsPermissions(context)
+        onStatusChanged()
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   ModalBottomSheet(
     onDismissRequest = onDismiss,
@@ -92,7 +125,10 @@ fun AutoTrackSheet(
     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+      modifier =
+        Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 16.dp, vertical = 4.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       Row(
@@ -117,6 +153,7 @@ fun AutoTrackSheet(
       }
 
       AppleGroupedCard {
+        // 1. Bank SMS Auto-Track
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -145,16 +182,16 @@ fun AutoTrackSheet(
             )
             Text(
               text =
-                if (hasPermission && isEnabled) "فعال برای پیامک‌های جدید"
+                if (hasSmsPermission && isSmsEnabled) "فعال برای پیامک‌های جدید"
                 else "پیامک برداشت و واریز را خودکار ثبت می‌کند",
               style = MaterialTheme.typography.bodySmall,
               color = colors.secondaryLabel,
             )
           }
           Switch(
-            checked = hasPermission && isEnabled,
+            checked = hasSmsPermission && isSmsEnabled,
             onCheckedChange = { checked ->
-              if (checked && !hasPermission) {
+              if (checked && !hasSmsPermission) {
                 permissionLauncher.launch(
                   arrayOf(
                     Manifest.permission.RECEIVE_SMS,
@@ -163,7 +200,7 @@ fun AutoTrackSheet(
                 )
               } else {
                 AutoTrackPrefs.setEnabled(context, checked)
-                isEnabled = checked
+                isSmsEnabled = checked
                 onStatusChanged()
               }
             },
@@ -177,11 +214,72 @@ fun AutoTrackSheet(
 
         AppleHairlineDivider(insetStart = 66.dp)
 
+        // 2. Notification Auto-Track (Bank apps + SMS notifications)
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier =
+              Modifier.size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.systemGreen.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.NotificationsActive,
+              contentDescription = null,
+              tint = colors.systemGreen,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "ثبت خودکار از اعلان‌های بانکی",
+              style = MaterialTheme.typography.bodyLarge,
+              fontWeight = FontWeight.Medium,
+              color = colors.label,
+            )
+            Text(
+              text =
+                if (hasNotificationAccess && isNotificationEnabled)
+                  "فعال برای اعلان اپ‌های بانکی و پیامک‌ها"
+                else "اعلان اپ‌های بانکی (بلوبانک، ویپاد و...) را خودکار ثبت می‌کند",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.secondaryLabel,
+            )
+          }
+          Switch(
+            checked = hasNotificationAccess && isNotificationEnabled,
+            onCheckedChange = { checked ->
+              if (checked && !hasNotificationAccess) {
+                AutoTrackPrefs.setNotificationEnabled(context, true)
+                isNotificationEnabled = true
+                AutoTrackPrefs.openNotificationListenerSettings(context)
+                onMessage("در تنظیمات اندروید، دسترسی اعلان را برای Dakhl فعال کنید.")
+              } else {
+                AutoTrackPrefs.setNotificationEnabled(context, checked)
+                isNotificationEnabled = checked
+                onStatusChanged()
+              }
+            },
+            colors =
+              SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = colors.systemGreen,
+              ),
+          )
+        }
+
+        AppleHairlineDivider(insetStart = 66.dp)
+
+        // 3. Scan Last 30 Days SMS Inbox
         Row(
           modifier =
             Modifier.fillMaxWidth()
               .clickable(enabled = !isScanning) {
-                if (!hasPermission) {
+                if (!hasSmsPermission) {
                   permissionLauncher.launch(
                     arrayOf(
                       Manifest.permission.RECEIVE_SMS,
@@ -246,6 +344,106 @@ fun AutoTrackSheet(
         }
       }
 
+      // Paste Bank SMS Card
+      AppleGroupedCard {
+        Column(
+          modifier = Modifier.fillMaxWidth().padding(16.dp),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+              modifier =
+                Modifier.size(34.dp)
+                  .clip(RoundedCornerShape(9.dp))
+                  .background(colors.systemBlue.copy(alpha = 0.14f)),
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.ContentPaste,
+                contentDescription = null,
+                tint = colors.systemBlue,
+                modifier = Modifier.size(18.dp),
+              )
+            }
+            Spacer(modifier = Modifier.width(10.dp))
+            Column {
+              Text(
+                text = "ثبت سریع از متن پیامک",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.label,
+              )
+              Text(
+                text = "متن پیامک بانکی را جای‌گذاری کنید تا خودکار تحلیل و ثبت شود",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.secondaryLabel,
+              )
+            }
+          }
+
+          Box(
+            modifier =
+              Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.secondaryFill)
+                .padding(12.dp)
+          ) {
+            BasicTextField(
+              value = pastedSms,
+              onValueChange = { pastedSms = it },
+              minLines = 3,
+              maxLines = 5,
+              textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.label),
+              cursorBrush = SolidColor(colors.systemBlue),
+              modifier = Modifier.fillMaxWidth(),
+              decorationBox = { inner ->
+                if (pastedSms.isEmpty()) {
+                  Text(
+                    text = "متن پیامک بانکی را اینجا وارد کنید...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.tertiaryLabel,
+                  )
+                }
+                inner()
+              },
+            )
+          }
+
+          Button(
+            onClick = {
+              val parsed = BankSmsParser.parse("", pastedSms, System.currentTimeMillis())
+              if (parsed == null) {
+                onMessage("تراکنش بانکی معتبری در این متن شناسایی نشد.")
+              } else {
+                scope.launch {
+                  val saved = app.repository.saveParsedSmsTransaction(parsed)
+                  if (saved) {
+                    pastedSms = ""
+                    onMessage("تراکنش با موفقیت تحلیل و ثبت شد.")
+                    onDismiss()
+                  } else {
+                    onMessage("این تراکنش قبلاً ثبت شده است.")
+                  }
+                }
+              }
+            },
+            enabled = pastedSms.isNotBlank(),
+            modifier = Modifier.fillMaxWidth().height(44.dp),
+            shape = RoundedCornerShape(12.dp),
+            colors =
+              ButtonDefaults.buttonColors(
+                containerColor = colors.systemBlue,
+                contentColor = Color.White,
+              ),
+          ) {
+            Text(
+              text = "تحلیل و ثبت تراکنش",
+              style = MaterialTheme.typography.labelLarge,
+            )
+          }
+        }
+      }
+
       Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -258,7 +456,7 @@ fun AutoTrackSheet(
           modifier = Modifier.size(15.dp),
         )
         Text(
-          text = "همه پیامک‌ها فقط روی گوشی شما پردازش می‌شوند و هیچ اطلاعاتی به بیرون ارسال نمی‌شود.",
+          text = "همه پیامک‌ها و اعلان‌ها فقط روی گوشی شما پردازش می‌شوند و هیچ اطلاعاتی به بیرون ارسال نمی‌شود.",
           style = MaterialTheme.typography.bodySmall,
           color = colors.secondaryLabel,
         )
