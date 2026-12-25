@@ -106,18 +106,19 @@ class HesabViewModel(
         repository.observeCategories(),
         snackbarMessage,
       ) { month, unit, transactions, categories, message ->
+        val countableTransactions = transactions.filterNot { it.category.excludeFromTotals }
         val totalIncome =
-          transactions
+          countableTransactions
             .filter { it.transaction.type == TransactionType.INCOME }
             .sumOf { it.transaction.amountRial }
         val totalExpense =
-          transactions
+          countableTransactions
             .filter { it.transaction.type == TransactionType.EXPENSE }
             .sumOf { it.transaction.amountRial }
 
         val breakdown =
           if (totalExpense > 0L) {
-            transactions
+            countableTransactions
               .filter { it.transaction.type == TransactionType.EXPENSE }
               .groupBy { it.category }
               .map { (category, items) ->

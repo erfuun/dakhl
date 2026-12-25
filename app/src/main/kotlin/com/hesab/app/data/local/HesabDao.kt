@@ -73,6 +73,9 @@ interface HesabDao {
   @Query("SELECT * FROM categories WHERE type = :type ORDER BY isDefault DESC, id ASC")
   suspend fun getCategoriesByType(type: TransactionType): List<CategoryEntity>
 
+  @Query("SELECT id FROM categories WHERE excludeFromTotals = 1")
+  suspend fun getExcludedCategoryIds(): List<Long>
+
   @Transaction
   @Query("SELECT * FROM loans ORDER BY startEpochDay DESC, id DESC")
   fun observeLoansWithInstallments(): Flow<List<LoanWithInstallments>>

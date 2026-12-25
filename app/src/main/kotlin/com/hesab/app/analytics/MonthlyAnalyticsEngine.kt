@@ -100,12 +100,13 @@ object MonthlyAnalyticsEngine {
     today: JalaliDate,
     windowTransactions: List<TransactionWithCategory>,
   ): MonthlyAnalytics {
+    val countableTransactions = windowTransactions.filterNot { it.category.excludeFromTotals }
     val windowMonths = (HISTORY_MONTHS - 1 downTo 0).map { selectedMonth.minusMonths(it) }
     val monthRanges = windowMonths.associateWith { it.epochDayRange() }
     val txsByMonth =
       windowMonths.associateWith { month ->
         val (start, end) = monthRanges.getValue(month)
-        windowTransactions.filter { it.transaction.epochDay in start..end }
+        countableTransactions.filter { it.transaction.epochDay in start..end }
       }
 
     val currentTxs = txsByMonth[selectedMonth].orEmpty()

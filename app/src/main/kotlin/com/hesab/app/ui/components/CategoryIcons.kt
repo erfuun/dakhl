@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Savings
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.ShoppingBag
 import androidx.compose.material.icons.rounded.Subscriptions
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -48,6 +49,7 @@ val AVAILABLE_CATEGORY_ICONS: List<CategoryIconOption> =
     CategoryIconOption("work", Icons.Rounded.Work),
     CategoryIconOption("laptop", Icons.Rounded.Laptop),
     CategoryIconOption("savings", Icons.Rounded.Savings),
+    CategoryIconOption("swap_horiz", Icons.Rounded.SwapHoriz),
     CategoryIconOption("card_giftcard", Icons.Rounded.CardGiftcard),
     CategoryIconOption("more_horiz", Icons.Rounded.MoreHoriz),
   )

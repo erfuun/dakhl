@@ -179,12 +179,20 @@ fun CategoriesScreen(
                   )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
-                Text(
-                  text = category.name,
-                  style = MaterialTheme.typography.bodyLarge,
-                  color = colors.label,
-                  modifier = Modifier.weight(1f),
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                  Text(
+                    text = category.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.label,
+                  )
+                  if (category.excludeFromTotals) {
+                    Text(
+                      text = "جابه‌جایی داخلی • بدون محاسبه در جمع و آمار",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.secondaryLabel,
+                    )
+                  }
+                }
                 IconButton(onClick = { editingCategory = category }) {
                   Icon(
                     imageVector = Icons.Rounded.Edit,

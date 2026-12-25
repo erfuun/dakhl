@@ -26,7 +26,7 @@ class HesabConverters {
       LoanEntity::class,
       LoanInstallmentEntity::class,
     ],
-  version = 5,
+  version = 6,
   exportSchema = false,
 )
 @TypeConverters(HesabConverters::class)
@@ -112,6 +112,38 @@ abstract class HesabDatabase : RoomDatabase() {
         }
       }
 
+    private val MIGRATION_5_6 =
+      object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE `categories` ADD COLUMN `excludeFromTotals` INTEGER NOT NULL DEFAULT 0"
+          )
+          val name = DefaultCategories.LIQUIDITY_CATEGORY_NAME
+          db.execSQL(
+            "UPDATE `categories` SET `excludeFromTotals` = 1 WHERE `name` = ?",
+            arrayOf(name),
+          )
+          db.execSQL(
+            """
+            INSERT INTO `categories` (`name`, `type`, `iconKey`, `colorHex`, `isDefault`, `excludeFromTotals`)
+            SELECT ?, 'EXPENSE', 'swap_horiz', 4281381063, 1, 1
+            WHERE NOT EXISTS (SELECT 1 FROM `categories` WHERE `name` = ? AND `type` = 'EXPENSE')
+            """
+              .trimIndent(),
+            arrayOf(name, name),
+          )
+          db.execSQL(
+            """
+            INSERT INTO `categories` (`name`, `type`, `iconKey`, `colorHex`, `isDefault`, `excludeFromTotals`)
+            SELECT ?, 'INCOME', 'swap_horiz', 4281381063, 1, 1
+            WHERE NOT EXISTS (SELECT 1 FROM `categories` WHERE `name` = ? AND `type` = 'INCOME')
+            """
+              .trimIndent(),
+            arrayOf(name, name),
+          )
+        }
+      }
+
     fun getInstance(context: Context): HesabDatabase =
       instance
         ?: synchronized(this) {
@@ -121,7 +153,13 @@ abstract class HesabDatabase : RoomDatabase() {
                 HesabDatabase::class.java,
                 "hesab.db",
               )
-              .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+              .addMigrations(
+                MIGRATION_1_2,
+                MIGRATION_2_3,
+                MIGRATION_3_4,
+                MIGRATION_4_5,
+                MIGRATION_5_6,
+              )
               .build()
               .also { instance = it }
         }
@@ -129,6 +167,8 @@ abstract class HesabDatabase : RoomDatabase() {
 }
 
 object DefaultCategories {
+  const val LIQUIDITY_CATEGORY_NAME = "مدیریت نقدینگی"
+
   val items: List<CategoryEntity> =
     listOf(
       CategoryEntity(
@@ -195,6 +235,14 @@ object DefaultCategories {
         isDefault = true,
       ),
       CategoryEntity(
+        name = LIQUIDITY_CATEGORY_NAME,
+        type = TransactionType.EXPENSE,
+        iconKey = "swap_horiz",
+        colorHex = 0xFF30B0C7L,
+        isDefault = true,
+        excludeFromTotals = true,
+      ),
+      CategoryEntity(
         name = "حقوق",
         type = TransactionType.INCOME,
         iconKey = "work",
@@ -214,6 +262,14 @@ object DefaultCategories {
         iconKey = "card_giftcard",
         colorHex = 0xFFFF9500L,
         isDefault = true,
+      ),
+      CategoryEntity(
+        name = LIQUIDITY_CATEGORY_NAME,
+        type = TransactionType.INCOME,
+        iconKey = "swap_horiz",
+        colorHex = 0xFF30B0C7L,
+        isDefault = true,
+        excludeFromTotals = true,
       ),
     )
 }
