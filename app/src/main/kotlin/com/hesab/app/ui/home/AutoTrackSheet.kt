@@ -59,6 +59,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hesab.app.HesabApplication
+import com.hesab.app.data.SmsSyncResult
 import com.hesab.app.sms.AutoTrackPrefs
 import com.hesab.app.sms.BankSmsParser
 import com.hesab.app.sms.SenderFilterMode
@@ -69,6 +70,9 @@ import com.hesab.app.ui.components.AppleHairlineDivider
 import com.hesab.app.ui.theme.AppleTheme
 import com.hesab.app.update.AppUpdater
 import com.hesab.app.util.toPersianDigits
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -280,7 +284,7 @@ fun AutoTrackSheet(
 
         AppleHairlineDivider(insetStart = 66.dp)
 
-        // 3. Scan Last 30 Days SMS Inbox
+        // 3. Sync Last 30 Days SMS Inbox
         Row(
           modifier =
             Modifier.fillMaxWidth()
@@ -295,15 +299,9 @@ fun AutoTrackSheet(
                 } else {
                   isScanning = true
                   scope.launch {
-                    val count = SmsInboxScanner.scanRecentBankSms(context, app.repository)
+                    val result = SmsInboxScanner.syncRecentBankSms(context, app.repository)
                     isScanning = false
-                    val msg =
-                      if (count > 0) {
-                        "${toPersianDigits(count.toString())} تراکنش جدید از پیامک‌ها ثبت شد."
-                      } else {
-                        "تراکنش جدیدی در پیامک‌های ۳۰ روز اخیر پیدا نشد."
-                      }
-                    onMessage(msg)
+                    onMessage(formatSmsSyncSummary(result))
                     onDismiss()
                   }
                 }
@@ -336,13 +334,13 @@ fun AutoTrackSheet(
           Spacer(modifier = Modifier.width(12.dp))
           Column(modifier = Modifier.weight(1f)) {
             Text(
-              text = "اسکن پیامک‌های ۳۰ روز اخیر",
+              text = "همگام‌سازی پیامک‌های ۳۰ روز اخیر",
               style = MaterialTheme.typography.bodyLarge,
               fontWeight = FontWeight.Medium,
               color = colors.systemBlue,
             )
             Text(
-              text = "تراکنش‌های تکراری به‌صورت خودکار نادیده گرفته می‌شوند",
+              text = "تراکنش‌های جدید را اضافه، تغییرات را بروزرسانی و موارد غیرمجاز را حذف می‌کند",
               style = MaterialTheme.typography.bodySmall,
               color = colors.secondaryLabel,
             )
@@ -568,10 +566,36 @@ fun AutoTrackSheet(
 
   if (showSenderManager) {
     SenderManagerSheet(
-      onDismiss = { showSenderManager = false },
+      onDismiss = { hasChanges ->
+        showSenderManager = false
+        if (hasChanges) {
+          isScanning = true
+          val appContext = context.applicationContext
+          CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).launch {
+            try {
+              val result = SmsInboxScanner.syncRecentBankSms(appContext, app.repository)
+              onMessage(formatSmsSyncSummary(result))
+            } finally {
+              isScanning = false
+            }
+          }
+        }
+      },
       onChanged = { senderSummary = buildSenderFilterSummary(context) },
     )
   }
+}
+
+internal fun formatSmsSyncSummary(result: SmsSyncResult): String {
+  if (!result.hasChanges) {
+    return "تغییری در تراکنش‌ها لازم نبود."
+  }
+  val parts = buildList {
+    if (result.added > 0) add("${toPersianDigits(result.added.toString())} افزوده")
+    if (result.updated > 0) add("${toPersianDigits(result.updated.toString())} بروزرسانی")
+    if (result.removed > 0) add("${toPersianDigits(result.removed.toString())} حذف")
+  }
+  return "همگام‌سازی انجام شد: ${parts.joinToString("، ")}."
 }
 
 private fun buildSenderFilterSummary(context: android.content.Context): String {
