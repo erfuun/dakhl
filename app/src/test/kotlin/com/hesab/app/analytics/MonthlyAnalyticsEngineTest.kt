@@ -162,4 +162,53 @@ class MonthlyAnalyticsEngineTest {
     assertEquals(ForecastTrend.DOWN, transportForecast.trend)
     assertEquals(6, result.monthlyTrend.size)
   }
+
+  @Test
+  fun computesCustomMonthlyStartDayAndWeeklyReportsAndPerTransactionExcludeOverride() {
+    val selectedMonth = JalaliYearMonth(1405, 9) // Azar 1405
+    val today = JalaliDate(1405, 10, 15)
+
+    // Custom monthly period starting on day 25: 25 Azar 1405 -> 24 Dey 1405
+    val txBeforeCycle = tx(1L, 1405, 9, 20, 5_000_000L, foodCategory)
+    val txInCycleAzar = tx(2L, 1405, 9, 26, 2_000_000L, foodCategory)
+    val txInCycleDey = tx(3L, 1405, 10, 10, 3_000_000L, transportCategory)
+    val txManuallyExcluded =
+      tx(4L, 1405, 10, 11, 9_000_000L, foodCategory).let {
+        it.copy(transaction = it.transaction.copy(excludeFromTotals = true))
+      }
+    val txAfterCycle = tx(5L, 1405, 10, 26, 4_000_000L, foodCategory)
+
+    val monthly =
+      MonthlyAnalyticsEngine.compute(
+        selectedMonth = selectedMonth,
+        today = today,
+        windowTransactions =
+          listOf(txBeforeCycle, txInCycleAzar, txInCycleDey, txManuallyExcluded, txAfterCycle),
+        periodType = ReportPeriodType.MONTHLY,
+        monthStartDay = 25,
+      )
+
+    assertEquals(5_000_000L, monthly.expenseRial)
+    assertEquals(2, monthly.expenseCount)
+    assertEquals(3, monthly.periodTransactions.size) // includes the manually excluded tx for PDF/list
+    assertEquals(JalaliCalendar.toGregorian(1405, 9, 25).toEpochDay(), monthly.periodStartEpochDay)
+    assertEquals(JalaliCalendar.toGregorian(1405, 10, 24).toEpochDay(), monthly.periodEndEpochDay)
+
+    // Weekly report anchored on 10 Dey 1405
+    val anchorEpoch = JalaliCalendar.toGregorian(1405, 10, 10).toEpochDay()
+    val weekly =
+      MonthlyAnalyticsEngine.compute(
+        selectedMonth = JalaliYearMonth(1405, 10),
+        today = today,
+        windowTransactions = listOf(txInCycleDey, txManuallyExcluded),
+        periodType = ReportPeriodType.WEEKLY,
+        weekAnchorEpochDay = anchorEpoch,
+      )
+
+    assertEquals(ReportPeriodType.WEEKLY, weekly.periodType)
+    assertEquals(7, weekly.dailyExpenses.size)
+    assertEquals("شنبه", weekly.dailyExpenses.first().label)
+    assertEquals("جمعه", weekly.dailyExpenses.last().label)
+    assertEquals(3_000_000L, weekly.expenseRial)
+  }
 }

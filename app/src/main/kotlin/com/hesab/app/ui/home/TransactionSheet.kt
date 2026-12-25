@@ -30,6 +30,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -74,7 +76,7 @@ fun TransactionSheet(
   categories: List<CategoryEntity>,
   currencyUnit: CurrencyUnit,
   onDismiss: () -> Unit,
-  onSave: (Long, String, TransactionType, Long, String, Long, Long, String?, String?) -> Boolean,
+  onSave: (Long, String, TransactionType, Long, String, Long, Long, String?, String?, Boolean?) -> Boolean,
   onDelete: (TransactionEntity) -> Unit,
 ) {
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -96,13 +98,19 @@ fun TransactionSheet(
   }
   val smsHash = initial?.transaction?.smsHash
   var selectedCategoryId by remember { mutableLongStateOf(initial?.category?.id ?: 0L) }
+  var includeInTotals by remember { mutableStateOf(!(initial?.isExcludedFromTotals ?: false)) }
+  var userTouchedIncludeToggle by remember { mutableStateOf(initial?.transaction?.excludeFromTotals != null) }
   var errorText by remember { mutableStateOf<String?>(null) }
 
   val filteredCategories = remember(categories, type) { categories.filter { it.type == type } }
 
   LaunchedEffect(filteredCategories) {
     if (filteredCategories.none { it.id == selectedCategoryId }) {
-      selectedCategoryId = filteredCategories.firstOrNull()?.id ?: 0L
+      val first = filteredCategories.firstOrNull()
+      selectedCategoryId = first?.id ?: 0L
+      if (!userTouchedIncludeToggle && first != null) {
+        includeInTotals = !first.excludeFromTotals
+      }
     }
   }
 
@@ -144,6 +152,10 @@ fun TransactionSheet(
         )
         TextButton(
           onClick = {
+            val selectedCategory = categories.firstOrNull { it.id == selectedCategoryId }
+            val defaultExcluded = selectedCategory?.excludeFromTotals ?: false
+            val excludeOverride: Boolean? =
+              if (!includeInTotals == defaultExcluded) null else !includeInTotals
             val ok =
               onSave(
                 initial?.transaction?.id ?: 0L,
@@ -155,6 +167,7 @@ fun TransactionSheet(
                 createdAtMillis,
                 bankName.trim().takeIf { it.isNotEmpty() },
                 smsHash,
+                excludeOverride,
               )
             if (!ok) {
               errorText = "لطفاً مبلغ معتبر وارد کنید"
@@ -422,7 +435,12 @@ fun TransactionSheet(
                       color = if (selected) tint else Color.Transparent,
                       shape = RoundedCornerShape(10.dp),
                     )
-                    .clickable { selectedCategoryId = category.id }
+                    .clickable {
+                      selectedCategoryId = category.id
+                      if (!userTouchedIncludeToggle) {
+                        includeInTotals = !category.excludeFromTotals
+                      }
+                    }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
               ) {
@@ -442,6 +460,46 @@ fun TransactionSheet(
               }
             }
           }
+        }
+      }
+
+      // Include in Totals & Reports Toggle
+      AppleGroupedCard {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+          Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+              text = "محاسبه در جمع و گزارش‌ها",
+              style = MaterialTheme.typography.bodyLarge,
+              fontWeight = FontWeight.Medium,
+              color = colors.label,
+            )
+            Text(
+              text =
+                if (includeInTotals) {
+                  "در جمع درآمد/هزینه و نمودارها لحاظ می‌شود"
+                } else {
+                  "فقط ثبت می‌شود و در جمع و گزارش‌ها حساب نمی‌شود"
+                },
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.secondaryLabel,
+            )
+          }
+          Switch(
+            checked = includeInTotals,
+            onCheckedChange = {
+              includeInTotals = it
+              userTouchedIncludeToggle = true
+            },
+            colors =
+              SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = colors.systemGreen,
+              ),
+          )
         }
       }
 

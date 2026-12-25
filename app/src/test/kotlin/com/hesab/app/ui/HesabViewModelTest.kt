@@ -257,6 +257,35 @@ class HesabViewModelTest {
       assertEquals(1, analytics.expenseCount)
       assertEquals(1, analytics.incomeCount)
 
+      // Per-transaction override: exclude a normal expense AND force-include a liquidity expense
+      assertTrue(
+        vm.saveTransaction(
+          id = 0L,
+          amountInput = "900000",
+          type = TransactionType.EXPENSE,
+          categoryId = food.id,
+          note = "هزینه آزمایشی خارج از جمع",
+          epochDay = dayInMonth,
+          excludeFromTotals = true,
+        )
+      )
+      assertTrue(
+        vm.saveTransaction(
+          id = 0L,
+          amountInput = "100000",
+          type = TransactionType.EXPENSE,
+          categoryId = liquidityOut.id,
+          note = "کارمزد محاسبه‌شده",
+          epochDay = dayInMonth,
+          excludeFromTotals = false,
+        )
+      )
+      advanceUntilIdle()
+
+      // Total expense increases by 100,000 Toman (1,000,000 Rial) only — the 900,000 Toman excluded tx is ignored
+      assertEquals(3_000_000L, vm.uiState.value.totalExpenseRial)
+      assertEquals(3_000_000L, vm.analytics.value.expenseRial)
+
       analyticsJob.cancel()
       uiJob.cancel()
     }

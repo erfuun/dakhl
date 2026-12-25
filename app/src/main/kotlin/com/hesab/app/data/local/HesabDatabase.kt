@@ -26,7 +26,7 @@ class HesabConverters {
       LoanEntity::class,
       LoanInstallmentEntity::class,
     ],
-  version = 6,
+  version = 7,
   exportSchema = false,
 )
 @TypeConverters(HesabConverters::class)
@@ -144,6 +144,13 @@ abstract class HesabDatabase : RoomDatabase() {
         }
       }
 
+    private val MIGRATION_6_7 =
+      object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL("ALTER TABLE `transactions` ADD COLUMN `excludeFromTotals` INTEGER")
+        }
+      }
+
     fun getInstance(context: Context): HesabDatabase =
       instance
         ?: synchronized(this) {
@@ -159,6 +166,7 @@ abstract class HesabDatabase : RoomDatabase() {
                 MIGRATION_3_4,
                 MIGRATION_4_5,
                 MIGRATION_5_6,
+                MIGRATION_6_7,
               )
               .build()
               .also { instance = it }

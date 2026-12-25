@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.hesab.app.analytics.MonthlyAnalytics
 import com.hesab.app.analytics.MonthlyAnalyticsEngine
+import com.hesab.app.analytics.ReportPeriodType
 import com.hesab.app.data.DeleteCategoryResult
 import com.hesab.app.data.HesabRepository
 import com.hesab.app.data.local.CategoryEntity
@@ -52,11 +53,16 @@ class HesabViewModel(
   private val repository: HesabRepository,
   initialMonth: JalaliYearMonth = JalaliCalendar.today().toYearMonth(),
   private val todayProvider: () -> JalaliDate = { JalaliCalendar.today() },
+  initialMonthStartDay: Int = 1,
 ) : ViewModel() {
 
   private val selectedMonth = MutableStateFlow(initialMonth)
   private val currencyUnit = MutableStateFlow(CurrencyUnit.TOMAN)
   private val snackbarMessage = MutableStateFlow<String?>(null)
+  private val reportPeriodType = MutableStateFlow(ReportPeriodType.MONTHLY)
+  private val monthStartDay = MutableStateFlow(initialMonthStartDay.coerceIn(1, 29))
+  private val selectedWeekAnchorEpochDay =
+    MutableStateFlow(todayProvider().toLocalDate().toEpochDay())
 
   private val monthTransactions =
     selectedMonth.flatMapLatest { month ->
@@ -64,9 +70,24 @@ class HesabViewModel(
       repository.observeTransactionsInRange(startDay, endDay)
     }
 
+  private val reportParams =
+    combine(selectedMonth, reportPeriodType, monthStartDay, selectedWeekAnchorEpochDay) {
+      month,
+      periodType,
+      startDay,
+      weekAnchor ->
+      ReportQueryParams(month, periodType, startDay, weekAnchor)
+    }
+
   private val historyTransactions =
-    selectedMonth.flatMapLatest { month ->
-      val (startDay, endDay) = MonthlyAnalyticsEngine.historyWindowRange(month)
+    reportParams.flatMapLatest { params ->
+      val (startDay, endDay) =
+        MonthlyAnalyticsEngine.historyWindowRange(
+          selectedMonth = params.month,
+          periodType = params.periodType,
+          monthStartDay = params.monthStartDay,
+          weekAnchorEpochDay = params.weekAnchorEpochDay,
+        )
       repository.observeTransactionsInRange(startDay, endDay)
     }
 
@@ -80,11 +101,14 @@ class HesabViewModel(
       )
 
   val analytics: StateFlow<MonthlyAnalytics> =
-    combine(selectedMonth, historyTransactions) { month, transactions ->
+    combine(reportParams, historyTransactions) { params, transactions ->
         MonthlyAnalyticsEngine.compute(
-          selectedMonth = month,
+          selectedMonth = params.month,
           today = todayProvider(),
           windowTransactions = transactions,
+          periodType = params.periodType,
+          monthStartDay = params.monthStartDay,
+          weekAnchorEpochDay = params.weekAnchorEpochDay,
         )
       }
       .stateIn(
@@ -95,6 +119,7 @@ class HesabViewModel(
             selectedMonth = initialMonth,
             today = todayProvider(),
             windowTransactions = emptyList(),
+            monthStartDay = initialMonthStartDay.coerceIn(1, 29),
           ),
       )
 
@@ -106,7 +131,7 @@ class HesabViewModel(
         repository.observeCategories(),
         snackbarMessage,
       ) { month, unit, transactions, categories, message ->
-        val countableTransactions = transactions.filterNot { it.category.excludeFromTotals }
+        val countableTransactions = transactions.filterNot { it.isExcludedFromTotals }
         val totalIncome =
           countableTransactions
             .filter { it.transaction.type == TransactionType.INCOME }
@@ -165,6 +190,30 @@ class HesabViewModel(
     selectedMonth.value = selectedMonth.value.next()
   }
 
+  fun setReportPeriodType(type: ReportPeriodType) {
+    reportPeriodType.value = type
+  }
+
+  fun setMonthStartDay(day: Int) {
+    monthStartDay.value = day.coerceIn(1, 29)
+  }
+
+  fun previousReportPeriod() {
+    if (reportPeriodType.value == ReportPeriodType.WEEKLY) {
+      selectedWeekAnchorEpochDay.value -= 7L
+    } else {
+      previousMonth()
+    }
+  }
+
+  fun nextReportPeriod() {
+    if (reportPeriodType.value == ReportPeriodType.WEEKLY) {
+      selectedWeekAnchorEpochDay.value += 7L
+    } else {
+      nextMonth()
+    }
+  }
+
   fun toggleCurrencyUnit() {
     currencyUnit.value =
       if (currencyUnit.value == CurrencyUnit.TOMAN) CurrencyUnit.RIAL else CurrencyUnit.TOMAN
@@ -180,6 +229,7 @@ class HesabViewModel(
     createdAtMillis: Long = System.currentTimeMillis(),
     bankName: String? = null,
     smsHash: String? = null,
+    excludeFromTotals: Boolean? = null,
   ): Boolean {
     val amountRial = parseUserAmountToRial(amountInput, currencyUnit.value) ?: return false
     if (categoryId <= 0L) return false
@@ -196,6 +246,7 @@ class HesabViewModel(
           createdAtMillis = createdAtMillis,
           smsHash = smsHash,
           bankName = cleanedBank,
+          excludeFromTotals = excludeFromTotals,
         )
       )
     }
@@ -315,11 +366,24 @@ class HesabViewModel(
   }
 
   companion object {
-    fun factory(repository: HesabRepository): ViewModelProvider.Factory =
+    fun factory(
+      repository: HesabRepository,
+      initialMonthStartDay: Int = 1,
+    ): ViewModelProvider.Factory =
       object : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-          HesabViewModel(repository) as T
+          HesabViewModel(
+            repository = repository,
+            initialMonthStartDay = initialMonthStartDay,
+          ) as T
       }
   }
 }
+
+private data class ReportQueryParams(
+  val month: JalaliYearMonth,
+  val periodType: ReportPeriodType,
+  val monthStartDay: Int,
+  val weekAnchorEpochDay: Long,
+)
