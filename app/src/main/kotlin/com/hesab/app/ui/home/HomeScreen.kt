@@ -306,21 +306,18 @@ fun HomeScreen(
       currencyUnit = uiState.currencyUnit,
       onDismiss = { showAddSheet = false },
       onSave = { id, amount, type, categoryId, note, epochDay, createdAtMillis, bankName, smsHash, excludeFromTotals ->
-        val saved =
-          onSaveTransaction(
-            id,
-            amount,
-            type,
-            categoryId,
-            note,
-            epochDay,
-            createdAtMillis,
-            bankName,
-            smsHash,
-            excludeFromTotals,
-          )
-        if (saved) showAddSheet = false
-        saved
+        onSaveTransaction(
+          id,
+          amount,
+          type,
+          categoryId,
+          note,
+          epochDay,
+          createdAtMillis,
+          bankName,
+          smsHash,
+          excludeFromTotals,
+        )
       },
       onDelete = { tx ->
         onDeleteTransaction(tx)

@@ -1,5 +1,7 @@
 package com.hesab.app.ui.home
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,9 +14,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -22,14 +26,18 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -38,9 +46,11 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +78,47 @@ import com.hesab.app.util.normalizeDigits
 import com.hesab.app.util.parseUserAmountToRial
 import com.hesab.app.util.rialToUnitAmount
 import java.time.LocalDate
+import kotlinx.coroutines.delay
+
+internal const val TEXT_AUTOSAVE_DEBOUNCE_MS = 350L
+private const val SAVED_BADGE_DURATION_MS = 1_800L
+
+internal data class TransactionDraft(
+  val amountRial: Long?,
+  val type: TransactionType,
+  val categoryId: Long,
+  val note: String,
+  val epochDay: Long,
+  val createdAtMillis: Long,
+  val bankName: String?,
+  val excludeOverride: Boolean?,
+) {
+  val isValid: Boolean
+    get() = amountRial != null && categoryId > 0L
+}
+
+internal fun resolveExcludeOverride(
+  includeInTotals: Boolean,
+  category: CategoryEntity?,
+): Boolean? {
+  val defaultExcluded = category?.excludeFromTotals ?: false
+  return if (!includeInTotals == defaultExcluded) null else !includeInTotals
+}
+
+internal fun autoSaveDelayMillis(
+  previous: TransactionDraft,
+  current: TransactionDraft,
+): Long? {
+  if (previous == current) return null
+  if (!current.isValid) return null
+  val nonTextChanged =
+    previous.type != current.type ||
+      previous.categoryId != current.categoryId ||
+      previous.epochDay != current.epochDay ||
+      previous.createdAtMillis != current.createdAtMillis ||
+      previous.excludeOverride != current.excludeOverride
+  return if (nonTextChanged) 0L else TEXT_AUTOSAVE_DEBOUNCE_MS
+}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -79,7 +130,7 @@ fun TransactionSheet(
   onSave: (Long, String, TransactionType, Long, String, Long, Long, String?, String?, Boolean?) -> Boolean,
   onDelete: (TransactionEntity) -> Unit,
 ) {
-  val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+  val isEditing = initial != null
   val colors = AppleTheme.colors
 
   var type by remember { mutableStateOf(initial?.transaction?.type ?: TransactionType.EXPENSE) }
@@ -101,6 +152,9 @@ fun TransactionSheet(
   var includeInTotals by remember { mutableStateOf(!(initial?.isExcludedFromTotals ?: false)) }
   var userTouchedIncludeToggle by remember { mutableStateOf(initial?.transaction?.excludeFromTotals != null) }
   var errorText by remember { mutableStateOf<String?>(null) }
+  var showInvalidAmountDialog by remember { mutableStateOf(false) }
+  var showSavedBadge by remember { mutableStateOf(false) }
+  var savedTick by remember { mutableIntStateOf(0) }
 
   val filteredCategories = remember(categories, type) { categories.filter { it.type == type } }
 
@@ -115,80 +169,199 @@ fun TransactionSheet(
   }
 
   val previewRial = parseUserAmountToRial(amountText, currencyUnit)
+  val selectedCategory = categories.firstOrNull { it.id == selectedCategoryId }
+  val currentDraft =
+    TransactionDraft(
+      amountRial = previewRial,
+      type = type,
+      categoryId = selectedCategoryId,
+      note = note.trim(),
+      epochDay = epochDay,
+      createdAtMillis = createdAtMillis,
+      bankName = bankName.trim().takeIf { it.isNotEmpty() },
+      excludeOverride = resolveExcludeOverride(includeInTotals, selectedCategory),
+    )
+
+  var lastSavedDraft by remember { mutableStateOf(currentDraft) }
+
+  fun persistCurrentDraft(): Boolean {
+    return onSave(
+      initial?.transaction?.id ?: 0L,
+      amountText,
+      type,
+      selectedCategoryId,
+      note,
+      epochDay,
+      createdAtMillis,
+      bankName.trim().takeIf { it.isNotEmpty() },
+      smsHash,
+      currentDraft.excludeOverride,
+    )
+  }
+
+  LaunchedEffect(isEditing, currentDraft) {
+    if (!isEditing) return@LaunchedEffect
+    val delayMs = autoSaveDelayMillis(lastSavedDraft, currentDraft) ?: return@LaunchedEffect
+    if (delayMs > 0L) delay(delayMs)
+    if (persistCurrentDraft()) {
+      lastSavedDraft = currentDraft
+      savedTick += 1
+      showSavedBadge = true
+    }
+  }
+
+  LaunchedEffect(savedTick) {
+    if (savedTick > 0) {
+      delay(SAVED_BADGE_DURATION_MS)
+      showSavedBadge = false
+    }
+  }
+
+  val hasInvalidPendingEdit by
+    rememberUpdatedState(isEditing && currentDraft != lastSavedDraft && !currentDraft.isValid)
+
+  fun handleDismiss() {
+    if (isEditing && currentDraft != lastSavedDraft) {
+      if (currentDraft.isValid) {
+        if (persistCurrentDraft()) {
+          lastSavedDraft = currentDraft
+        }
+      } else {
+        errorText = "لطفاً مبلغ معتبر وارد کنید"
+        showInvalidAmountDialog = true
+        return
+      }
+    }
+    onDismiss()
+  }
+
+  val sheetState =
+    rememberModalBottomSheetState(
+      skipPartiallyExpanded = true,
+      confirmValueChange = { targetValue ->
+        if (targetValue == SheetValue.Hidden && hasInvalidPendingEdit) {
+          errorText = "لطفاً مبلغ معتبر وارد کنید"
+          showInvalidAmountDialog = true
+          false
+        } else {
+          true
+        }
+      },
+    )
+
   val jalaliDate = JalaliCalendar.fromGregorian(LocalDate.ofEpochDay(epochDay))
   val todayEpochDay = LocalDate.now().toEpochDay()
 
   ModalBottomSheet(
-    onDismissRequest = onDismiss,
+    onDismissRequest = { handleDismiss() },
     sheetState = sheetState,
     containerColor = colors.groupedBackground,
     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
   ) {
-    Column(
-      modifier =
-        Modifier.fillMaxWidth()
-          .verticalScroll(rememberScrollState())
-          .padding(horizontal = 16.dp, vertical = 4.dp),
-      verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-      // iOS Modal Navigation Bar
+    Column(modifier = Modifier.fillMaxWidth()) {
+      // Pinned iOS Modal Navigation Bar
       Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
-        TextButton(onClick = onDismiss) {
-          Text(
-            text = "انصراف",
-            color = colors.systemBlue,
-            style = MaterialTheme.typography.bodyLarge,
-          )
+        if (isEditing) {
+          Box(modifier = Modifier.widthIn(min = 76.dp), contentAlignment = Alignment.CenterStart) {
+            when {
+              !currentDraft.isValid -> {
+                Text(
+                  text = "مبلغ نامعتبر",
+                  color = colors.systemRed,
+                  style = MaterialTheme.typography.bodySmall,
+                  fontWeight = FontWeight.Medium,
+                )
+              }
+              else -> {
+                androidx.compose.animation.AnimatedVisibility(
+                  visible = showSavedBadge,
+                  enter = fadeIn(),
+                  exit = fadeOut(),
+                ) {
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.CheckCircle,
+                      contentDescription = null,
+                      tint = colors.systemGreen,
+                      modifier = Modifier.size(15.dp),
+                    )
+                    Text(
+                      text = "ذخیره شد",
+                      color = colors.systemGreen,
+                      style = MaterialTheme.typography.bodySmall,
+                      fontWeight = FontWeight.Medium,
+                    )
+                  }
+                }
+              }
+            }
+          }
+        } else {
+          TextButton(onClick = onDismiss) {
+            Text(
+              text = "انصراف",
+              color = colors.systemBlue,
+              style = MaterialTheme.typography.bodyLarge,
+            )
+          }
         }
+
         Text(
-          text = if (initial == null) "تراکنش جدید" else "ویرایش تراکنش",
+          text = if (isEditing) "ویرایش تراکنش" else "تراکنش جدید",
           style = MaterialTheme.typography.titleMedium,
           fontWeight = FontWeight.SemiBold,
           color = colors.label,
         )
-        TextButton(
-          onClick = {
-            val selectedCategory = categories.firstOrNull { it.id == selectedCategoryId }
-            val defaultExcluded = selectedCategory?.excludeFromTotals ?: false
-            val excludeOverride: Boolean? =
-              if (!includeInTotals == defaultExcluded) null else !includeInTotals
-            val ok =
-              onSave(
-                initial?.transaction?.id ?: 0L,
-                amountText,
-                type,
-                selectedCategoryId,
-                note,
-                epochDay,
-                createdAtMillis,
-                bankName.trim().takeIf { it.isNotEmpty() },
-                smsHash,
-                excludeOverride,
+
+        if (isEditing) {
+          Box(modifier = Modifier.widthIn(min = 76.dp), contentAlignment = Alignment.CenterEnd) {
+            TextButton(onClick = { handleDismiss() }) {
+              Text(
+                text = "بستن",
+                color = colors.systemBlue,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
               )
-            if (!ok) {
-              errorText = "لطفاً مبلغ معتبر وارد کنید"
             }
           }
-        ) {
-          Text(
-            text = "ذخیره",
-            color = colors.systemBlue,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.SemiBold,
-          )
+        } else {
+          Spacer(modifier = Modifier.width(64.dp))
         }
       }
 
-      AppleSegmentedControl(
-        options = listOf(TransactionType.EXPENSE, TransactionType.INCOME),
-        selected = type,
-        labelFor = { it.persianLabel },
-        onSelect = { type = it },
-      )
+      AppleHairlineDivider()
+
+      Column(
+        modifier =
+          Modifier.fillMaxWidth()
+            .weight(1f, fill = false)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+      ) {
+        AppleSegmentedControl(
+          options = listOf(TransactionType.EXPENSE, TransactionType.INCOME),
+          selected = type,
+          labelFor = { it.persianLabel },
+          onSelect = { newType ->
+            type = newType
+            val nextCategories = categories.filter { it.type == newType }
+            if (nextCategories.none { it.id == selectedCategoryId }) {
+              val first = nextCategories.firstOrNull()
+              selectedCategoryId = first?.id ?: 0L
+              if (!userTouchedIncludeToggle && first != null) {
+                includeInTotals = !first.excludeFromTotals
+              }
+            }
+          },
+        )
 
       // Grouped iOS Form Card
       AppleGroupedCard {
@@ -522,7 +695,84 @@ fun TransactionSheet(
         }
       }
 
-      Spacer(modifier = Modifier.height(20.dp))
+      Spacer(modifier = Modifier.height(8.dp))
+      }
+
+      if (!isEditing) {
+        AppleHairlineDivider()
+        Box(
+          modifier =
+            Modifier.fillMaxWidth()
+              .navigationBarsPadding()
+              .padding(horizontal = 16.dp, vertical = 12.dp)
+        ) {
+          Surface(
+            onClick = {
+              if (persistCurrentDraft()) {
+                onDismiss()
+              } else {
+                errorText = "لطفاً مبلغ معتبر وارد کنید"
+              }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = colors.systemBlue,
+            contentColor = Color.White,
+          ) {
+            Box(
+              modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
+              contentAlignment = Alignment.Center,
+            ) {
+              Text(
+                text = "ذخیره تراکنش",
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+              )
+            }
+          }
+        }
+      }
     }
+  }
+
+  if (showInvalidAmountDialog) {
+    AlertDialog(
+      onDismissRequest = { showInvalidAmountDialog = false },
+      title = {
+        Text(
+          text = "مبلغ نامعتبر",
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.SemiBold,
+        )
+      },
+      text = {
+        Text(
+          text = "مبلغ وارد شده معتبر نیست. اگر پنجره را ببندید، مقدار قبلی تراکنش حفظ می‌شود.",
+          style = MaterialTheme.typography.bodyMedium,
+        )
+      },
+      confirmButton = {
+        TextButton(onClick = { showInvalidAmountDialog = false }) {
+          Text(
+            text = "ادامه ویرایش",
+            color = colors.systemBlue,
+            fontWeight = FontWeight.SemiBold,
+          )
+        }
+      },
+      dismissButton = {
+        TextButton(
+          onClick = {
+            showInvalidAmountDialog = false
+            onDismiss()
+          }
+        ) {
+          Text(
+            text = "بستن بدون تغییر",
+            color = colors.systemRed,
+          )
+        }
+      },
+    )
   }
 }
