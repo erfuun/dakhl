@@ -216,6 +216,14 @@ class BankSmsParserTest {
   }
 
   @Test
+  fun ignoresAdsThatMentionADataBalance() {
+    for (quota in listOf("5 گیگ", "500 مگابایت", "2,500 مگابایت", "1200 دقیقه")) {
+      val ad = "موجودی بسته شما $quota است\nخرید بسته ویژه فقط 50,000 تومان\nلغو11"
+      assertNull(ad, BankSmsParser.parse("AdSender", ad, sampleTs, tehran))
+    }
+  }
+
+  @Test
   fun keepsAccountMessagesThatCarryTheAdFooter() {
     val sms = "بانک نمونه\nبرداشت: 700,000 ریال\nمانده: 1,900,000 ریال\nلغو11"
     assertEquals(700_000L, BankSmsParser.parse("Sample", sms, sampleTs, tehran)?.amountRial)

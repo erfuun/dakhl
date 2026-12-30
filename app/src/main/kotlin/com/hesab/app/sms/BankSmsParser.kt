@@ -174,8 +174,11 @@ object BankSmsParser {
 
   private val GREGORIAN_YEAR_REGEX = Regex("""20[23]\d""")
 
-  /** A stated account balance, which bank messages have and advertising doesn't. */
-  private val BALANCE_REGEX = Regex("""(?:مانده|موجودی)[^\d\n]{0,20}\d""")
+  /** A stated account balance, but not a remaining data or call quota, which advertising mentions. */
+  private val BALANCE_REGEX =
+    Regex(
+      """(?:مانده|موجودی)[^\d\n]{0,20}(?:\d{1,3}(?:[,٬.]\d{3})+|\d{4,})(?![,٬.]?\d|\s*(?:گیگ|مگ|دقیقه|پیامک))"""
+    )
 
   private val EXPLICIT_BANK_ALIASES =
     listOf(
