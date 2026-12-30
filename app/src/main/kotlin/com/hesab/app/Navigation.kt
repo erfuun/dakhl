@@ -33,11 +33,14 @@ import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.hesab.app.analytics.ReportPrefs
 import com.hesab.app.data.local.TransactionWithCategory
+import com.hesab.app.quicknote.QuickNoteNotifier
+import com.hesab.app.sms.SmsSenderPrefs
 import com.hesab.app.ui.HesabViewModel
 import com.hesab.app.ui.analytics.AnalyticsScreen
 import com.hesab.app.ui.categories.CategoriesScreen
 import com.hesab.app.ui.home.HomeScreen
 import com.hesab.app.ui.home.TransactionSheet
+import com.hesab.app.ui.home.UncertainMessagesSheet
 import com.hesab.app.ui.loans.LoansScreen
 import com.hesab.app.ui.theme.AppleTheme
 
@@ -45,6 +48,8 @@ import com.hesab.app.ui.theme.AppleTheme
 fun MainNavigation(
   pendingOpenTransactionId: Long? = null,
   onConsumePendingTransactionId: () -> Unit = {},
+  isReviewRequested: Boolean = false,
+  onConsumeReviewRequest: () -> Unit = {},
 ) {
   val context = LocalContext.current
   val app = context.applicationContext as HesabApplication
@@ -59,6 +64,8 @@ fun MainNavigation(
   val uiState by viewModel.uiState.collectAsStateWithLifecycle()
   val analytics by viewModel.analytics.collectAsStateWithLifecycle()
   val loans by viewModel.loans.collectAsStateWithLifecycle()
+  val uncertainMessages by viewModel.uncertainMessages.collectAsStateWithLifecycle()
+  var showUncertainMessages by remember { mutableStateOf(false) }
   val backStack = rememberNavBackStack(HomeRoute)
 
   // Each open transaction gets its own sheet. One opened from a notification stacks on top of
@@ -86,6 +93,20 @@ fun MainNavigation(
     onConsumePendingTransactionId()
   }
 
+  LaunchedEffect(isReviewRequested) {
+    if (isReviewRequested) {
+      showUncertainMessages = true
+      onConsumeReviewRequest()
+    }
+  }
+
+  LaunchedEffect(uncertainMessages, showUncertainMessages) {
+    if (uncertainMessages?.isEmpty() == true) {
+      showUncertainMessages = false
+      QuickNoteNotifier.cancelUncertainMessages(context)
+    }
+  }
+
   Crossfade(targetState = uiState.isLoading, label = "app_loading_transition") { loading ->
     if (loading) {
       DakhlLoadingScreen()
@@ -98,6 +119,8 @@ fun MainNavigation(
             entry<HomeRoute> {
               HomeScreen(
                 uiState = uiState,
+                uncertainMessageCount = uncertainMessages?.size ?: 0,
+                onReviewMessages = { showUncertainMessages = true },
                 onOpenTransaction = ::openTransaction,
                 onPreviousMonth = viewModel::previousMonth,
                 onNextMonth = viewModel::nextMonth,
@@ -153,6 +176,25 @@ fun MainNavigation(
           },
       )
     }
+  }
+
+  val messagesToReview = uncertainMessages.orEmpty()
+  if (showUncertainMessages && messagesToReview.isNotEmpty()) {
+    UncertainMessagesSheet(
+      messages = messagesToReview,
+      currencyUnit = uiState.currencyUnit,
+      onRecord = { message, amount, type, trustSender ->
+        val isValid = viewModel.recordUncertainMessage(message, amount, type, trustSender)
+        if (isValid && trustSender) SmsSenderPrefs.addAllowedSender(context, message.sender)
+        isValid
+      },
+      onReject = viewModel::rejectUncertainMessage,
+      onBlockSender = { message ->
+        SmsSenderPrefs.addBlockedSender(context, message.sender)
+        viewModel.rejectUncertainMessagesFrom(message.sender)
+      },
+      onDismiss = { showUncertainMessages = false },
+    )
   }
 
   // The sheet resets the category if it is missing from the list, so wait for categories to load.

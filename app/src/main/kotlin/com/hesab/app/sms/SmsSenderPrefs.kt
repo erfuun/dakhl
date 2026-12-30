@@ -65,7 +65,10 @@ object SmsSenderPrefs {
   }
 
   fun shouldProcessSender(context: Context, sender: String): Boolean =
-    SmsSenderFilter.shouldProcess(
+    accessOf(context, sender) == SenderAccess.ALLOWED
+
+  fun accessOf(context: Context, sender: String): SenderAccess =
+    SmsSenderFilter.accessOf(
       sender = sender,
       mode = getFilterMode(context),
       blockedSenders = getBlockedSenders(context),

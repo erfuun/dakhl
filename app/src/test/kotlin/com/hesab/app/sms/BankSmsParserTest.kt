@@ -239,8 +239,8 @@ class BankSmsParserTest {
 
   @Test
   fun keepsAccountMessagesThatCarryTheAdFooter() {
-    val sms = "بانک نمونه\nبرداشت: 700,000 ریال\nمانده: 1,900,000 ریال\nلغو11"
-    assertEquals(700_000L, BankSmsParser.parse("Sample", sms, sampleTs, tehran)?.amountRial)
+    val sms = "برداشت: 700,000 ریال\nمانده: 1,900,000 ریال\nلغو11"
+    assertEquals(700_000L, BankSmsParser.parse("+98200040", sms, sampleTs, tehran)?.amountRial)
   }
 
   @Test

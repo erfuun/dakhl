@@ -68,6 +68,9 @@ fun keepHiddenRial(editedRial: Long, originalRial: Long?, unit: CurrencyUnit): L
     editedRial
   }
 
+/** Keeps text such as "+98500012345" in its own direction inside Persian text. */
+fun isolateDirection(text: String): String = "\u2068$text\u2069"
+
 fun formatWithSeparators(value: Long): String {
   val digits = abs(value).toString()
   val sb = StringBuilder(digits.length + digits.length / 3)

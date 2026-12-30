@@ -143,4 +143,18 @@ interface HesabDao {
 
   @Delete
   suspend fun deleteCategory(category: CategoryEntity)
+
+  @Query(
+    "SELECT * FROM uncertain_messages WHERE status = 'PENDING' ORDER BY receivedAtMillis DESC, id DESC"
+  )
+  fun observePendingUncertainMessages(): Flow<List<UncertainMessageEntity>>
+
+  @Query("SELECT * FROM uncertain_messages ORDER BY receivedAtMillis DESC, id DESC")
+  suspend fun getUncertainMessages(): List<UncertainMessageEntity>
+
+  @Insert
+  suspend fun insertUncertainMessage(message: UncertainMessageEntity): Long
+
+  @Update
+  suspend fun updateUncertainMessage(message: UncertainMessageEntity)
 }

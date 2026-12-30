@@ -14,6 +14,7 @@ import com.hesab.app.data.local.LoanInstallmentEntity
 import com.hesab.app.data.local.LoanWithInstallments
 import com.hesab.app.data.local.TransactionEntity
 import com.hesab.app.data.local.TransactionWithCategory
+import com.hesab.app.data.local.UncertainMessageEntity
 import com.hesab.app.data.model.TransactionType
 import com.hesab.app.util.CurrencyUnit
 import com.hesab.app.util.JalaliCalendar
@@ -21,6 +22,7 @@ import com.hesab.app.util.JalaliDate
 import com.hesab.app.util.JalaliYearMonth
 import com.hesab.app.util.keepHiddenRial
 import com.hesab.app.util.parseUserAmountToRial
+import com.hesab.app.util.toPersianDigits
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,6 +104,16 @@ class HesabViewModel(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
         initialValue = emptyList(),
+      )
+
+  /** Messages waiting for the user's answer, or null until they are loaded. */
+  val uncertainMessages: StateFlow<List<UncertainMessageEntity>?> =
+    repository
+      .observeUncertainMessages()
+      .stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5_000L),
+        initialValue = null,
       )
 
   val analytics: StateFlow<MonthlyAnalytics> =
@@ -262,6 +274,38 @@ class HesabViewModel(
   /** Notes saved outside the sheet of this transaction, e.g. from its notification. */
   fun outsideNotes(transactionId: Long): Flow<String> =
     repository.noteChanges.filter { it.transactionId == transactionId }.map { it.note }
+
+  /** Returns false if the amount is invalid. With [trustSender], also records its other clear messages. */
+  fun recordUncertainMessage(
+    message: UncertainMessageEntity,
+    amountInput: String,
+    type: TransactionType,
+    trustSender: Boolean,
+  ): Boolean {
+    val unit = currencyUnit.value
+    val inputRial = parseUserAmountToRial(amountInput, unit) ?: return false
+    val amountRial = keepHiddenRial(inputRial, message.amountRial, unit)
+    viewModelScope.launch {
+      val recorded = repository.recordUncertainMessage(message.id, amountRial, type)
+      val others =
+        if (trustSender) repository.recordUncertainMessagesFrom(setOf(message.sender)) else 0
+      snackbarMessage.value =
+        when {
+          !recorded -> "تراکنش مشابهی قبلاً ثبت شده است."
+          others > 0 -> "این تراکنش و ${toPersianDigits(others.toString())} تراکنش دیگر ثبت شد."
+          else -> "تراکنش ثبت شد."
+        }
+    }
+    return true
+  }
+
+  fun rejectUncertainMessage(message: UncertainMessageEntity) {
+    viewModelScope.launch { repository.rejectUncertainMessage(message.id) }
+  }
+
+  fun rejectUncertainMessagesFrom(sender: String) {
+    viewModelScope.launch { repository.rejectUncertainMessagesFrom(setOf(sender)) }
+  }
 
   suspend fun getTransaction(id: Long): TransactionWithCategory? =
     repository.getTransactionWithCategory(id)

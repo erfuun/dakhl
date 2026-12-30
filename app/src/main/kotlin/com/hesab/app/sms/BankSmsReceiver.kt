@@ -5,7 +5,6 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
 import com.hesab.app.HesabApplication
-import com.hesab.app.quicknote.QuickNoteDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,7 +19,6 @@ class BankSmsReceiver : BroadcastReceiver() {
     if (messages.isNullOrEmpty()) return
 
     val sender = messages.first().originatingAddress.orEmpty()
-    if (!SmsSenderPrefs.shouldProcessSender(context, sender)) return
     val timestamp = messages.first().timestampMillis
     val fullBody = buildString {
       for (part in messages) {
@@ -28,8 +26,8 @@ class BankSmsReceiver : BroadcastReceiver() {
       }
     }
 
-    val origin = SmsSenderPrefs.originOf(context, sender)
-    val parsed = BankSmsParser.parse(sender, fullBody, timestamp, origin = origin) ?: return
+    val reading = BankMessageIntake.read(context, sender, fullBody, timestamp)
+    if (reading == BankMessageReading.NotTransaction) return
 
     val pendingResult = goAsync()
     val app = context.applicationContext as? HesabApplication
@@ -40,10 +38,7 @@ class BankSmsReceiver : BroadcastReceiver() {
 
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       try {
-        val saved = app.repository.saveParsedSmsTransactionAndGetEntity(parsed)
-        if (saved != null) {
-          QuickNoteDispatcher.onTransactionCaptured(context.applicationContext, saved)
-        }
+        BankMessageIntake.handle(app, sender, fullBody, reading)
       } finally {
         pendingResult.finish()
       }

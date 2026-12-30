@@ -5,7 +5,6 @@ import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.hesab.app.HesabApplication
-import com.hesab.app.quicknote.QuickNoteDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -62,18 +61,12 @@ class BankNotificationListenerService : NotificationListenerService() {
     val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty().trim()
     val body = if (bigText.isNotEmpty()) bigText else text
     if (body.isEmpty()) return
-    if (!SmsSenderPrefs.shouldProcessSender(this, title)) return
 
-    val origin = SmsSenderPrefs.originOf(this, title)
-    val parsed = BankSmsParser.parse(title, body, sbn.postTime, origin = origin) ?: return
+    val reading = BankMessageIntake.read(this, title, body, sbn.postTime)
+    if (reading == BankMessageReading.NotTransaction) return
     val app = applicationContext as? HesabApplication ?: return
 
-    serviceScope.launch {
-      val saved = app.repository.saveParsedSmsTransactionAndGetEntity(parsed)
-      if (saved != null) {
-        QuickNoteDispatcher.onTransactionCaptured(applicationContext, saved)
-      }
-    }
+    serviceScope.launch { BankMessageIntake.handle(app, title, body, reading) }
   }
 
   override fun onDestroy() {

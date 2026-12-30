@@ -155,7 +155,7 @@ fun SenderManagerSheet(
           if (mode == SenderFilterMode.BLOCKLIST) {
             "پیامک همه شماره‌های بانکی ثبت می‌شود؛ شماره‌های مسدودشده نادیده گرفته می‌شوند."
           } else {
-            "فقط پیامک‌ها و اعلان‌های شماره‌های موجود در لیست مجاز ثبت می‌شوند."
+            "فقط شماره‌های لیست مجاز خودکار ثبت می‌شوند؛ اگر شماره دیگری تراکنش بانکی بفرستد، از شما پرسیده می‌شود."
           },
         style = MaterialTheme.typography.bodySmall,
         color = colors.secondaryLabel,
