@@ -25,8 +25,6 @@ object QuickNoteNotifier {
   const val KEY_QUICK_NOTE_REPLY = "key_quick_note_reply"
   const val ACTION_SAVE_INLINE_NOTE = "com.hesab.app.action.SAVE_INLINE_NOTE"
 
-  private const val TX_NOTIFICATION_BASE_ID = 41000
-
   private fun ensureChannels(context: Context) {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     val txChannel =
@@ -41,8 +39,8 @@ object QuickNoteNotifier {
     manager.createNotificationChannel(txChannel)
   }
 
-  private fun notificationIdForTransaction(txId: Long): Int =
-    TX_NOTIFICATION_BASE_ID + ((txId.toInt() and 0x0FFF).coerceAtLeast(1))
+  /** Also the request code of its intents. The app's other notifications must use negative IDs. */
+  private fun notificationIdForTransaction(txId: Long): Int = txId.toInt()
 
   fun showTransactionNotification(context: Context, transaction: TransactionEntity) {
     if (!QuickNotePrefs.hasPostNotificationPermission(context)) return
@@ -126,7 +124,7 @@ object QuickNoteNotifier {
     val replyPendingIntent =
       PendingIntent.getBroadcast(
         context,
-        notificationId + 10000,
+        notificationId,
         replyIntent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
       )

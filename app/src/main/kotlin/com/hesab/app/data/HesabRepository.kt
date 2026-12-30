@@ -14,6 +14,8 @@ import com.hesab.app.sms.ParsedBankSms
 import com.hesab.app.util.toPersianDigits
 import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -32,6 +34,8 @@ data class ScannedSmsMessage(
   val timestampMillis: Long,
 )
 
+data class NoteChange(val transactionId: Long, val note: String)
+
 sealed interface DeleteCategoryResult {
   data object Deleted : DeleteCategoryResult
   data object HasTransactions : DeleteCategoryResult
@@ -39,6 +43,10 @@ sealed interface DeleteCategoryResult {
 }
 
 interface HesabRepository {
+  /** Notes saved with [updateTransactionNote], for a transaction sheet that is already open. */
+  val noteChanges: Flow<NoteChange>
+    get() = emptyFlow()
+
   suspend fun ensureDefaultCategories()
 
   fun observeTransactionsInRange(
@@ -90,6 +98,9 @@ interface HesabRepository {
 
 class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
   private val smsImportMutex = Mutex()
+  private val mutableNoteChanges = MutableSharedFlow<NoteChange>(extraBufferCapacity = 16)
+
+  override val noteChanges: Flow<NoteChange> = mutableNoteChanges
 
   override suspend fun ensureDefaultCategories() {
     if (dao.categoryCount() == 0) {
@@ -181,6 +192,7 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
       if (transactionId <= 0L || trimmed.isEmpty()) return@withLock false
       val existing = dao.getTransactionById(transactionId) ?: return@withLock false
       dao.updateTransaction(existing.copy(note = trimmed))
+      mutableNoteChanges.tryEmit(NoteChange(transactionId, trimmed))
       true
     }
 

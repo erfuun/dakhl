@@ -169,6 +169,7 @@ fun MainNavigation(
             viewModel.deleteTransaction(transaction)
             closeTransaction(transaction.id)
           },
+          outsideNotes = remember { viewModel.outsideNotes(item.transaction.id) },
         )
       }
     }

@@ -14,7 +14,7 @@ class QuickNoteActionReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
     if (intent.action != QuickNoteNotifier.ACTION_SAVE_INLINE_NOTE) return
     val txId = intent.getLongExtra(QuickNoteNotifier.EXTRA_OPEN_TRANSACTION_ID, -1L)
-    val notificationId = intent.getIntExtra(QuickNoteNotifier.EXTRA_NOTIFICATION_ID, -1)
+    val notificationId = intent.getIntExtra(QuickNoteNotifier.EXTRA_NOTIFICATION_ID, 0)
     val noteText =
       RemoteInput.getResultsFromIntent(intent)
         ?.getCharSequence(QuickNoteNotifier.KEY_QUICK_NOTE_REPLY)
@@ -29,7 +29,7 @@ class QuickNoteActionReceiver : BroadcastReceiver() {
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       try {
         val updated = app.repository.updateTransactionNote(txId, noteText)
-        if (updated && notificationId > 0) {
+        if (updated && notificationId != 0) {
           QuickNoteNotifier.showSavedConfirmation(context, notificationId, noteText)
         }
       } finally {

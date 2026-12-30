@@ -22,11 +22,14 @@ import com.hesab.app.util.JalaliYearMonth
 import com.hesab.app.util.keepHiddenRial
 import com.hesab.app.util.parseUserAmountToRial
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -255,6 +258,10 @@ class HesabViewModel(
     }
     return true
   }
+
+  /** Notes saved outside the sheet of this transaction, e.g. from its notification. */
+  fun outsideNotes(transactionId: Long): Flow<String> =
+    repository.noteChanges.filter { it.transactionId == transactionId }.map { it.note }
 
   suspend fun getTransaction(id: Long): TransactionWithCategory? =
     repository.getTransactionWithCategory(id)

@@ -112,13 +112,32 @@ fun AutoTrackSheet(
   var showSenderManager by remember { mutableStateOf(false) }
   var senderSummary by remember { mutableStateOf(buildSenderFilterSummary(context)) }
 
+  // The setting to turn on once notifications are allowed. It stays off if they are denied.
+  var settingAwaitingPermission by remember { mutableStateOf<(() -> Unit)?>(null) }
   val postNotificationPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
       hasPostNotificationPermission = QuickNotePrefs.hasPostNotificationPermission(context)
-      if (!hasPostNotificationPermission) {
+      if (hasPostNotificationPermission) {
+        settingAwaitingPermission?.invoke()
+      } else {
         onMessage("برای نمایش اعلان، دسترسی اعلان لازم است.")
       }
+      settingAwaitingPermission = null
     }
+
+  fun withNotificationPermission(turnOn: () -> Unit) {
+    if (hasPostNotificationPermission) {
+      turnOn()
+    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      settingAwaitingPermission = turnOn
+      postNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+  }
+
+  fun setQuickNoteEnabled(enabled: Boolean) {
+    QuickNotePrefs.setNotificationEnabled(context, enabled)
+    isQuickNoteEnabled = enabled
+  }
 
   val permissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -442,23 +461,19 @@ fun AutoTrackSheet(
               color = colors.label,
             )
             Text(
-              text = "پس از ثبت خودکار هر هزینه، اعلانی برای نوشتن یادداشت نشان می‌دهد",
+              text =
+                if (isQuickNoteEnabled && !hasPostNotificationPermission)
+                  "اعلان‌های Dakhl در تنظیمات اندروید بسته است"
+                else "پس از ثبت خودکار هر هزینه، اعلانی برای نوشتن یادداشت نشان می‌دهد",
               style = MaterialTheme.typography.bodySmall,
               color = colors.secondaryLabel,
             )
           }
           Switch(
-            checked = hasPostNotificationPermission && isQuickNoteEnabled,
+            checked = isQuickNoteEnabled,
             onCheckedChange = { checked ->
-              QuickNotePrefs.setNotificationEnabled(context, checked)
-              isQuickNoteEnabled = checked
-              if (
-                checked &&
-                  !hasPostNotificationPermission &&
-                  Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-              ) {
-                postNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-              }
+              if (checked) withNotificationPermission { setQuickNoteEnabled(true) }
+              else setQuickNoteEnabled(false)
             },
             colors =
               SwitchDefaults.colors(

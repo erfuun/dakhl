@@ -1,9 +1,13 @@
 package com.hesab.app.quicknote
 
 import com.hesab.app.data.InMemoryHesabDao
+import com.hesab.app.data.NoteChange
 import com.hesab.app.data.RoomHesabRepository
 import com.hesab.app.data.model.TransactionType
 import com.hesab.app.sms.ParsedBankSms
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -11,6 +15,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class QuickNoteLogicTest {
   private val dao = InMemoryHesabDao()
   private val repo = RoomHesabRepository(dao)
@@ -51,5 +56,17 @@ class QuickNoteLogicTest {
     assertTrue(repo.updateTransactionNote(id, " قهوه و شیرینی "))
     assertEquals("قهوه و شیرینی", dao.getTransactionById(id)?.note)
     assertFalse(repo.updateTransactionNote(id + 1, "قهوه"))
+  }
+
+  @Test
+  fun tellsAnOpenSheetAboutSavedNotes() = runTest {
+    val id = repo.saveParsedSmsTransactionAndGetEntity(parsed)!!.id
+    val changes = mutableListOf<NoteChange>()
+    backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+      repo.noteChanges.collect { changes += it }
+    }
+    repo.updateTransactionNote(id, " ")
+    repo.updateTransactionNote(id, " قهوه ")
+    assertEquals(listOf(NoteChange(id, "قهوه")), changes)
   }
 }
