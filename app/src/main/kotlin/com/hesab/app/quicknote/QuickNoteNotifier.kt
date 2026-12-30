@@ -16,14 +16,18 @@ import com.hesab.app.data.local.TransactionEntity
 import com.hesab.app.data.model.TransactionType
 import com.hesab.app.util.CurrencyUnit
 import com.hesab.app.util.formatAmount
+import com.hesab.app.util.toPersianDigits
 
 object QuickNoteNotifier {
   private const val CHANNEL_TRANSACTION_NOTE = "dakhl_quick_note_tx"
+  private const val CHANNEL_NIGHTLY_REMINDER = "dakhl_nightly_reminder"
 
   const val EXTRA_OPEN_TRANSACTION_ID = "extra_open_transaction_id"
   const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
   const val KEY_QUICK_NOTE_REPLY = "key_quick_note_reply"
   const val ACTION_SAVE_INLINE_NOTE = "com.hesab.app.action.SAVE_INLINE_NOTE"
+
+  private const val NIGHTLY_REMINDER_NOTIFICATION_ID = -1
 
   private fun ensureChannels(context: Context) {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -36,7 +40,17 @@ object QuickNoteNotifier {
         .apply {
           description = "اعلان برای ثبت یادداشت تراکنش‌های خودکار"
         }
+    val nightlyChannel =
+      NotificationChannel(
+          CHANNEL_NIGHTLY_REMINDER,
+          "یادآوری شبانه تراکنش‌ها",
+          NotificationManager.IMPORTANCE_DEFAULT,
+        )
+        .apply {
+          description = "یادآوری ساعت ۲۱ برای تراکنش‌های بدون یادداشت امروز"
+        }
     manager.createNotificationChannel(txChannel)
+    manager.createNotificationChannel(nightlyChannel)
   }
 
   /** Also the request code of its intents. The app's other notifications must use negative IDs. */
@@ -82,6 +96,60 @@ object QuickNoteNotifier {
     }
 
     post(context, notificationId, builder.build())
+  }
+
+  fun showNightlyReminderNotification(context: Context, unnoted: List<TransactionEntity>) {
+    if (unnoted.isEmpty()) return
+    if (!QuickNotePrefs.hasPostNotificationPermission(context)) return
+    ensureChannels(context)
+
+    val single = unnoted.singleOrNull()
+    val title = "یادآوری یادداشت تراکنش‌های امروز"
+    val body =
+      if (single != null) {
+        val amount = formatAmount(single.amountRial, CurrencyUnit.TOMAN, includeUnit = true)
+        val bank = single.bankName?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        "۱ تراکنش امروز به مبلغ $amount$bank هنوز یادداشت ندارد."
+      } else {
+        val countFa = toPersianDigits(unnoted.size.toString())
+        "$countFa تراکنش امروز هنوز یادداشت ندارند. برای ثبت یادداشت بزنید."
+      }
+
+    val openIntent =
+      Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        if (single != null) {
+          putExtra(EXTRA_OPEN_TRANSACTION_ID, single.id)
+        } else {
+          putExtra(EXTRA_OPEN_TRANSACTION_ID, unnoted.first().id)
+        }
+      }
+    val contentPendingIntent =
+      PendingIntent.getActivity(
+        context,
+        NIGHTLY_REMINDER_NOTIFICATION_ID,
+        openIntent,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    val builder =
+      NotificationCompat.Builder(context, CHANNEL_NIGHTLY_REMINDER)
+        .setSmallIcon(R.drawable.ic_launcher_monochrome)
+        .setContentTitle(title)
+        .setContentText(body)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+        .setCategory(NotificationCompat.CATEGORY_REMINDER)
+        .setAutoCancel(true)
+        .setContentIntent(contentPendingIntent)
+
+    if (single != null && single.id > 0L) {
+      builder.addAction(
+        buildInlineNoteAction(context, single.id, NIGHTLY_REMINDER_NOTIFICATION_ID)
+      )
+    }
+
+    post(context, NIGHTLY_REMINDER_NOTIFICATION_ID, builder.build())
   }
 
   fun showSavedConfirmation(context: Context, notificationId: Int, savedNote: String) {
