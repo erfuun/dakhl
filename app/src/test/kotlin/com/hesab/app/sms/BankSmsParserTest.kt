@@ -217,8 +217,17 @@ class BankSmsParserTest {
 
   @Test
   fun ignoresAdsThatMentionADataBalance() {
-    for (quota in listOf("5 گیگ", "500 مگابایت", "2,500 مگابایت", "1200 دقیقه")) {
-      val ad = "موجودی بسته شما $quota است\nخرید بسته ویژه فقط 50,000 تومان\nلغو11"
+    val quotas =
+      listOf(
+        "موجودی بسته شما 5 گیگ است",
+        "موجودی شما 2,500 مگابایت است",
+        "مانده: 1200 دقیقه",
+        "مانده حجم اینترنت: 10,240 MB",
+        "مانده: 10240 MB",
+        "مانده بسته: 10,240",
+      )
+    for (quota in quotas) {
+      val ad = "$quota\nخرید بسته ویژه فقط 50,000 تومان\nلغو11"
       assertNull(ad, BankSmsParser.parse("AdSender", ad, sampleTs, tehran))
     }
   }

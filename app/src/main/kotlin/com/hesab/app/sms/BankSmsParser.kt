@@ -177,7 +177,8 @@ object BankSmsParser {
   /** A stated account balance, but not a remaining data or call quota, which advertising mentions. */
   private val BALANCE_REGEX =
     Regex(
-      """(?:مانده|موجودی)[^\d\n]{0,20}(?:\d{1,3}(?:[,٬.]\d{3})+|\d{4,})(?![,٬.]?\d|\s*(?:گیگ|مگ|دقیقه|پیامک))"""
+      """(?:مانده|موجودی)(?![^\d\n]{0,20}(?:بسته|حجم|اینترنت|مکالمه|پیامک))[^\d\n]{0,20}(?:\d{1,3}(?:[,٬.]\d{3})+|\d{4,})(?![,٬.]?\d|[^\S\n]*(?:گیگ|مگ|دقیقه|پیامک|[kmg]b|gig|meg|min|sms))""",
+      RegexOption.IGNORE_CASE,
     )
 
   private val EXPLICIT_BANK_ALIASES =
