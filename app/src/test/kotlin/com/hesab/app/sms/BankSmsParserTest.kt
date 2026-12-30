@@ -196,4 +196,59 @@ class BankSmsParserTest {
     assertNotNull(parsed2)
     assertEquals(250_000L, parsed2!!.amountRial)
   }
+
+  @Test
+  fun ignoresAdvertisingSms() {
+    val ad =
+      """
+      🎬 فیلم تازه را با اینترنت نمونه‌تل و بدون خرید اشتراک ببین!
+      https://example.com/0ABC
+      لغو 11 به 100200
+      """
+        .trimIndent()
+    assertNull(BankSmsParser.parse("AdSender", ad, sampleTs, tehran))
+    // The same text must also fail on its numbers alone, without the opt-out footer
+    val withoutFooter = ad.replace("لغو 11 به", "ارسال به")
+    assertNull(BankSmsParser.parse("AdSender", withoutFooter, sampleTs, tehran))
+
+    val adWithPrice = "خرید بسته ویژه فقط ۵۰٬۰۰۰ تومان\nلغو۱۱"
+    assertNull(BankSmsParser.parse("Shop", adWithPrice, sampleTs, tehran))
+  }
+
+  @Test
+  fun keepsAccountMessagesThatCarryTheAdFooter() {
+    val sms = "بانک نمونه\nبرداشت: 700,000 ریال\nمانده: 1,900,000 ریال\nلغو11"
+    assertEquals(700_000L, BankSmsParser.parse("Sample", sms, sampleTs, tehran)?.amountRial)
+  }
+
+  @Test
+  fun doesNotReadYearsAndDatesAsAmounts() {
+    for (text in
+      listOf(
+        "گزارش خرید بانک سامان Dec 30, 2026",
+        "خرید سرویس saman در تاریخ 2026-12-30",
+        "صورت جلسه خرید 30.12.2026",
+        "برنامه خرید 2026",
+      )) {
+      assertNull(text, BankSmsParser.parse("Sender", text, sampleTs, tehran))
+    }
+  }
+
+  @Test
+  fun stillReadsPlainAmountsThatAreClearlyMarked() {
+    val expected =
+      mapOf(
+        "برداشت: 500000\nمانده: 9000000" to 500_000L,
+        "انتقال وجه:-750000\nمانده:9000000" to 750_000L,
+        "برداشت: 410000" to 410_000L,
+        "خرید اینترنتی: 320000\nمانده: 9000000" to 320_000L,
+        "خرید پایانه 530000\n2026/12/30\nموجودی: 9000000" to 530_000L,
+        "خرید\nمبلغ(ریال): 320000" to 320_000L,
+        "برداشت از حساب\n-640000\nمانده 9000000" to 640_000L,
+        "خرید 85000 تومان از فروشگاه" to 850_000L,
+      )
+    for ((text, amount) in expected) {
+      assertEquals(text, amount, BankSmsParser.parse("+98200040", text, sampleTs, tehran)?.amountRial)
+    }
+  }
 }
