@@ -120,6 +120,17 @@ fun AutoTrackSheet(
       }
     }
 
+  // Syncing only needs the permissions. Unlike the switch, it doesn't turn on live tracking.
+  val syncPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+      hasReceiveSmsPermission = AutoTrackPrefs.hasReceiveSmsPermission(context)
+      hasSmsPermission = AutoTrackPrefs.hasSmsPermissions(context)
+      onStatusChanged()
+      if (!hasSmsPermission) {
+        onMessage("برای همگام‌سازی پیامک‌ها، دسترسی پیامک لازم است.")
+      }
+    }
+
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
@@ -295,7 +306,7 @@ fun AutoTrackSheet(
             Modifier.fillMaxWidth()
               .clickable(enabled = !isScanning) {
                 if (!hasSmsPermission) {
-                  permissionLauncher.launch(
+                  syncPermissionLauncher.launch(
                     arrayOf(
                       Manifest.permission.RECEIVE_SMS,
                       Manifest.permission.READ_SMS,
