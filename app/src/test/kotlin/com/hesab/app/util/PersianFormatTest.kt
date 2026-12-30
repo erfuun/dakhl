@@ -22,6 +22,14 @@ class PersianFormatTest {
   }
 
   @Test
+  fun keepsHiddenRialUnlessTheShownAmountChanged() {
+    assertEquals(123_457L, keepHiddenRial(123_450L, 123_457L, CurrencyUnit.TOMAN))
+    assertEquals(123_460L, keepHiddenRial(123_460L, 123_457L, CurrencyUnit.TOMAN))
+    assertEquals(123_450L, keepHiddenRial(123_450L, 123_457L, CurrencyUnit.RIAL))
+    assertEquals(123_450L, keepHiddenRial(123_450L, null, CurrencyUnit.TOMAN))
+  }
+
+  @Test
   fun formatsAmountsInTomanAndRial() {
     assertEquals("۱۵۰٬۰۰۰ تومان", formatAmount(1_500_000L, CurrencyUnit.TOMAN))
     assertEquals("۱٬۵۰۰٬۰۰۰ ریال", formatAmount(1_500_000L, CurrencyUnit.RIAL))

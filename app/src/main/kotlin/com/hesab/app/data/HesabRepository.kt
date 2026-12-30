@@ -52,6 +52,8 @@ interface HesabRepository {
 
   suspend fun saveParsedSmsTransaction(parsed: ParsedBankSms): Boolean
 
+  suspend fun getTransactionWithCategory(transactionId: Long): TransactionWithCategory? = null
+
   suspend fun reconcileSmsTransactions(
     scannedMessages: List<ScannedSmsMessage>,
     sinceMillis: Long?,
@@ -159,6 +161,9 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
       }
       true
     }
+
+  override suspend fun getTransactionWithCategory(transactionId: Long): TransactionWithCategory? =
+    dao.getTransactionWithCategoryById(transactionId)
 
   override suspend fun reconcileSmsTransactions(
     scannedMessages: List<ScannedSmsMessage>,
