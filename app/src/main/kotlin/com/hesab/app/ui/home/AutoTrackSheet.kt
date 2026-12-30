@@ -66,6 +66,7 @@ import com.hesab.app.data.SmsSyncResult
 import com.hesab.app.quicknote.QuickNotePrefs
 import com.hesab.app.sms.AutoTrackPrefs
 import com.hesab.app.sms.BankSmsParser
+import com.hesab.app.sms.MessageOrigin
 import com.hesab.app.sms.SenderFilterMode
 import com.hesab.app.sms.SmsInboxScanner
 import com.hesab.app.sms.SmsSenderPrefs
@@ -628,7 +629,13 @@ fun AutoTrackSheet(
 
           Button(
             onClick = {
-              val parsed = BankSmsParser.parse("", pastedSms, System.currentTimeMillis())
+              val parsed =
+                BankSmsParser.parse(
+                  sender = "",
+                  body = pastedSms,
+                  timestampMillis = System.currentTimeMillis(),
+                  origin = MessageOrigin.PASTED,
+                )
               if (parsed == null) {
                 onMessage("تراکنش بانکی معتبری در این متن شناسایی نشد.")
               } else {

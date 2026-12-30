@@ -82,6 +82,8 @@ object BankSmsParser {
       "قبض پایان دوره",
       "بدهی دوره",
       "سررسید",
+      "موعد پرداخت",
+      "موعد قسط",
     )
 
   private val COMPLETED_TX_KEYWORDS =
@@ -358,6 +360,8 @@ object BankSmsParser {
   /** An amount, with its direction if the bank showed it as a sign. */
   private class Amount(val rial: Long, val signedType: TransactionType?, val isFormatted: Boolean)
 
+  private val PERSON_NAMES = setOf("saman", "سامان", "سینا")
+
   /** How Blu titles its messages. */
   private const val BLU_TITLE = "بلو"
 
@@ -370,6 +374,7 @@ object BankSmsParser {
     body: String,
     timestampMillis: Long,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    origin: MessageOrigin = MessageOrigin.UNVERIFIED,
   ): ParsedBankSms? {
     val normalizedBody = normalizePersian(body)
     val normalizedSender = normalizePersian(sender)
@@ -384,6 +389,17 @@ object BankSmsParser {
     val statesBalance = BALANCE_REGEX.containsMatchIn(lowerBody)
     val describesMovement = statesBalance && ACCOUNT_MOVEMENT_REGEX.containsMatchIn(lowerBody)
     if (AD_FOOTER_REGEX.containsMatchIn(lowerBody) && !describesMovement) return null
+
+    val isTransaction =
+      BankMessageClassifier.isCompletedTransaction(
+        text = lowerBody,
+        origin = origin,
+        normalizedSender = SmsSenderFilter.normalizeSender(sender),
+        senderIsBank = isBankSender(normalizedSender),
+        opensWithBankName = opensWithBankName(lowerBody),
+        statesBalance = statesBalance,
+      )
+    if (!isTransaction) return null
 
     // Reject unpaid bill notices / invoice reminders (e.g. "قبض شما صادر شد", "قابل پرداخت")
     if (UNPAID_BILL_NOTICE_KEYWORDS.any { lowerBody.contains(it) }) {
@@ -629,6 +645,21 @@ object BankSmsParser {
         .mapNotNull { kw -> prefixWindow.lastIndexOf(kw).takeIf { it >= 0 } }
         .maxOrNull() ?: -1
     return lastNonAmountIdx > lastAmountIdx
+  }
+
+  private fun isBankSender(normalizedSender: String): Boolean {
+    if (detectBankName(normalizedSender, "") == null) return false
+    // Notifications show contact names, and some banks share theirs with people
+    val sender = normalizedSender.lowercase()
+    val mayBePerson = sender.split(Regex("""\s+""")).any { it in PERSON_NAMES }
+    return !mayBePerson || sender.contains("bank") || sender.contains("بانک")
+  }
+
+  private fun opensWithBankName(lowerBody: String): Boolean {
+    val opening = lowerBody.trimStart { !it.isLetterOrDigit() }.lineSequence().first().take(40)
+    return opening.trim() == BLU_TITLE ||
+      EXPLICIT_BANK_ALIASES.any { (_, aliases) -> aliases.any { opening.startsWith(it) } } ||
+      (opening.startsWith("بانک ") && detectBankName("", opening) != null)
   }
 
   private fun detectBankName(normalizedSender: String, lowerBody: String): String? {

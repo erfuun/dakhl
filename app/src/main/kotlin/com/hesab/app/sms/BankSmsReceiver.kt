@@ -28,7 +28,8 @@ class BankSmsReceiver : BroadcastReceiver() {
       }
     }
 
-    val parsed = BankSmsParser.parse(sender, fullBody, timestamp) ?: return
+    val origin = SmsSenderPrefs.originOf(context, sender)
+    val parsed = BankSmsParser.parse(sender, fullBody, timestamp, origin = origin) ?: return
 
     val pendingResult = goAsync()
     val app = context.applicationContext as? HesabApplication

@@ -71,4 +71,11 @@ object SmsSenderPrefs {
       blockedSenders = getBlockedSenders(context),
       allowedSenders = getAllowedSenders(context),
     )
+
+  fun originOf(context: Context, sender: String): MessageOrigin =
+    if (SmsSenderFilter.isApproved(sender, getBlockedSenders(context), getAllowedSenders(context))) {
+      MessageOrigin.APPROVED_SENDER
+    } else {
+      MessageOrigin.UNVERIFIED
+    }
 }
