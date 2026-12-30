@@ -21,3 +21,6 @@
 -keep class com.hesab.app.HomeRoute { *; }
 -keep class com.hesab.app.CategoriesRoute { *; }
 -keep class com.hesab.app.AnalyticsRoute { *; }
+
+# native/tinyasr_jni.c looks these up by name
+-keep class com.hesab.app.stt.SpeechLibrary { *; }

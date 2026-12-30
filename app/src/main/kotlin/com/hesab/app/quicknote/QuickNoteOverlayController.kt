@@ -13,7 +13,10 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.text.InputType
+import android.text.SpannableStringBuilder
+import android.text.Spanned
 import android.text.TextUtils
+import android.text.style.ForegroundColorSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.KeyEvent
@@ -34,6 +37,12 @@ import com.hesab.app.MainActivity
 import com.hesab.app.R
 import com.hesab.app.data.local.TransactionEntity
 import com.hesab.app.data.model.TransactionType
+import com.hesab.app.stt.SpeechToText
+import com.hesab.app.stt.Transcript
+import com.hesab.app.stt.VoiceNoteListener
+import com.hesab.app.stt.VoicePhase
+import com.hesab.app.stt.VoiceRecording
+import com.hesab.app.stt.joinNote
 import com.hesab.app.util.CurrencyUnit
 import com.hesab.app.util.formatAmount
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +71,17 @@ object QuickNoteOverlayController {
 
     /** Whether the transaction should get a notification if this pill goes away unanswered. */
     var needsFallback = true
+
+    /** The voice note being recorded in this pill. */
+    var recording: VoiceRecording? = null
+
+    /** What to do with the note once [recording] has ended without an error. */
+    var afterVoice: (() -> Unit)? = null
+
+    fun discardRecording() {
+      afterVoice = null
+      recording?.cancel()
+    }
   }
 
   private var currentPill: Pill? = null
@@ -195,6 +215,26 @@ object QuickNoteOverlayController {
         },
       )
 
+      val voiceAvailable = SpeechToText.hasRecordAudioPermission(appContext)
+
+      val collapsedMicBtn =
+        TextView(appContext).apply {
+          text = "🎤"
+          setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+          gravity = Gravity.CENTER
+          background =
+            GradientDrawable().apply {
+              shape = GradientDrawable.OVAL
+              setColor(Color.parseColor("#2A303D"))
+            }
+          setPadding(dp(7), dp(5), dp(7), dp(5))
+          visibility = if (voiceAvailable) View.VISIBLE else View.GONE
+        }
+      collapsedRow.addView(
+        collapsedMicBtn,
+        LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(6) },
+      )
+
       val noteChip =
         TextView(appContext).apply {
           text = "یادداشت +"
@@ -280,6 +320,25 @@ object QuickNoteOverlayController {
         LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
       )
 
+      val expandedMicBg =
+        GradientDrawable().apply {
+          shape = GradientDrawable.RECTANGLE
+          cornerRadius = dp(14).toFloat()
+          setColor(Color.parseColor("#2A303D"))
+        }
+      val expandedMicBtn =
+        TextView(appContext).apply {
+          text = "🎤"
+          setTextColor(textPrimary)
+          setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+          gravity = Gravity.CENTER
+          background = expandedMicBg
+          visibility = if (voiceAvailable) View.VISIBLE else View.GONE
+        }
+      inputRow.addView(
+        expandedMicBtn,
+        LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginStart = dp(8) },
+      )
       expandedContainer.addView(
         inputRow,
         LinearLayout.LayoutParams(
@@ -287,6 +346,17 @@ object QuickNoteOverlayController {
           LinearLayout.LayoutParams.WRAP_CONTENT,
         ),
       )
+
+      val voiceStatusView =
+        TextView(appContext).apply {
+          text = ""
+          setTextColor(Color.parseColor("#64D2FF"))
+          setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+          typeface = fontMedium
+          visibility = View.GONE
+          setPadding(dp(4), dp(6), dp(4), 0)
+        }
+      expandedContainer.addView(voiceStatusView)
 
       val actionsRow =
         LinearLayout(appContext).apply {
@@ -389,6 +459,44 @@ object QuickNoteOverlayController {
             }
           }
 
+      var noteBeforeVoice = ""
+
+      fun showVoicePhase(phase: VoicePhase?) {
+        when (phase) {
+          null -> {
+            expandedMicBtn.text = "🎤"
+            expandedMicBg.setColor(Color.parseColor("#2A303D"))
+            voiceStatusView.visibility = View.GONE
+          }
+          VoicePhase.PREPARING -> {
+            expandedMicBtn.text = "■"
+            expandedMicBg.setColor(Color.parseColor("#FF9F0A"))
+            voiceStatusView.setTextColor(Color.parseColor("#FFD60A"))
+            voiceStatusView.text = "در حال آماده‌سازی مدل صوتی آفلاین..."
+            voiceStatusView.visibility = View.VISIBLE
+          }
+          VoicePhase.LISTENING -> {
+            expandedMicBtn.text = "■"
+            expandedMicBg.setColor(Color.parseColor("#FF453A"))
+            voiceStatusView.setTextColor(Color.parseColor("#FF6961"))
+            voiceStatusView.text = "در حال گوش دادن... صحبت کنید و برای توقف ■ را بزنید"
+            voiceStatusView.visibility = View.VISIBLE
+          }
+          VoicePhase.FINISHING -> {
+            expandedMicBtn.text = "…"
+            expandedMicBg.setColor(Color.parseColor("#0A84FF"))
+            voiceStatusView.setTextColor(Color.parseColor("#64D2FF"))
+            voiceStatusView.text = "در حال نهایی‌سازی متن..."
+            voiceStatusView.visibility = View.VISIBLE
+          }
+        }
+      }
+
+      fun showNote(text: CharSequence) {
+        noteInput.setText(text)
+        noteInput.setSelection(text.length)
+      }
+
       var isSaving = false
 
       /** Runs [onSaved] once the note is stored. If that fails, the text stays in the pill. */
@@ -425,6 +533,11 @@ object QuickNoteOverlayController {
       }
 
       fun saveNoteAndClose() {
+        pill.recording?.let {
+          pill.afterVoice = { saveNoteAndClose() }
+          it.finish()
+          return
+        }
         val text = noteInput.text?.toString()?.trim().orEmpty()
         if (text.isEmpty()) {
           noteInput.error = "یادداشت خالی است"
@@ -451,6 +564,11 @@ object QuickNoteOverlayController {
 
       /** Stores the note first, because the editor loads the transaction from the database. */
       fun openFullEditor() {
+        pill.recording?.let {
+          pill.afterVoice = { openFullEditor() }
+          it.finish()
+          return
+        }
         fun open() {
           hideKeyboard()
           val openIntent =
@@ -469,11 +587,12 @@ object QuickNoteOverlayController {
         if (text.isEmpty()) open() else saveNote(text) { open() }
       }
 
-      fun expandForInput() {
+      fun expandForInput(showKeyboard: Boolean = true) {
         if (pill.isExpanded) return
         pill.isExpanded = true
         cancelAutoDismiss()
 
+        collapsedMicBtn.visibility = View.GONE
         noteChip.visibility = View.GONE
         expandedContainer.visibility = View.VISIBLE
         cardBackground.cornerRadius = dp(22).toFloat()
@@ -481,7 +600,9 @@ object QuickNoteOverlayController {
         layoutParams.flags =
           WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        layoutParams.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+        layoutParams.softInputMode =
+          if (showKeyboard) WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE
+          else WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN
         layoutParams.width = expandedWidth
         runCatching { windowManager.updateViewLayout(rootWrapper, layoutParams) }
 
@@ -491,19 +612,76 @@ object QuickNoteOverlayController {
           start()
         }
 
-        noteInput.requestFocus()
-        mainHandler.postDelayed(
-          {
-            val imm = appContext.getSystemService(InputMethodManager::class.java)
-            imm?.showSoftInput(noteInput, 0)
-          },
-          150L,
-        )
+        if (showKeyboard) {
+          noteInput.requestFocus()
+          mainHandler.postDelayed(
+            {
+              val imm = appContext.getSystemService(InputMethodManager::class.java)
+              imm?.showSoftInput(noteInput, 0)
+            },
+            150L,
+          )
+        }
       }
 
-      collapsedRow.setOnClickListener { expandForInput() }
-      noteChip.setOnClickListener { expandForInput() }
+      fun toggleVoiceRecording() {
+        pill.recording?.let {
+          it.finish()
+          return
+        }
+        val imm = appContext.getSystemService(InputMethodManager::class.java)
+        imm?.hideSoftInputFromWindow(noteInput.windowToken, 0)
+        noteBeforeVoice = noteInput.text?.toString().orEmpty()
+        // Dictated text is shown in the field while it changes, so it can't be edited until it is final.
+        noteInput.isEnabled = false
+
+        pill.recording =
+          SpeechToText.start(
+            appContext,
+            object : VoiceNoteListener {
+              override fun onPhaseChanged(phase: VoicePhase) = showVoicePhase(phase)
+
+              override fun onTranscript(transcript: Transcript) {
+                val text = SpannableStringBuilder(joinNote(noteBeforeVoice, transcript.text))
+                if (transcript.unsettledLength > 0) {
+                  text.setSpan(
+                    ForegroundColorSpan(Color.argb(135, 255, 255, 255)),
+                    (text.length - transcript.unsettledLength).coerceAtLeast(0),
+                    text.length,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+                  )
+                }
+                showNote(text)
+              }
+
+              override fun onEnded(text: String, error: String?) {
+                val next = pill.afterVoice.takeIf { error == null }
+                pill.recording = null
+                pill.afterVoice = null
+                noteInput.isEnabled = true
+                showNote(joinNote(noteBeforeVoice, text))
+                showVoicePhase(null)
+                if (error != null) {
+                  voiceStatusView.setTextColor(Color.parseColor("#FF6961"))
+                  voiceStatusView.text = error
+                  voiceStatusView.visibility = View.VISIBLE
+                }
+                next?.invoke()
+              }
+            },
+            outsideApp = true,
+          )
+      }
+
+      collapsedRow.setOnClickListener { expandForInput(showKeyboard = true) }
+      noteChip.setOnClickListener { expandForInput(showKeyboard = true) }
+      collapsedMicBtn.setOnClickListener {
+        expandForInput(showKeyboard = false)
+        toggleVoiceRecording()
+      }
+      expandedMicBtn.setOnClickListener { toggleVoiceRecording() }
       closeBtn.setOnClickListener {
+        pill.discardRecording()
         hideKeyboard()
         dismissAnimated(appContext, pill, fallbackToNotification = false)
       }
@@ -578,6 +756,7 @@ object QuickNoteOverlayController {
 
   private fun removePill(context: Context, pill: Pill) {
     if (currentPill !== pill) return
+    pill.discardRecording()
     cancelAutoDismiss()
     currentPill = null
     val windowManager = context.applicationContext.getSystemService(WindowManager::class.java)

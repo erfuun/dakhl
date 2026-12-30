@@ -1,5 +1,8 @@
 package com.hesab.app.ui.home
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
@@ -29,7 +32,9 @@ import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -44,6 +49,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -57,13 +63,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.hesab.app.data.local.CategoryEntity
 import com.hesab.app.data.local.TransactionEntity
 import com.hesab.app.data.local.TransactionWithCategory
 import com.hesab.app.data.model.TransactionType
+import com.hesab.app.stt.SpeechToText
+import com.hesab.app.stt.Transcript
+import com.hesab.app.stt.VoiceNoteListener
+import com.hesab.app.stt.VoicePhase
+import com.hesab.app.stt.VoiceRecording
+import com.hesab.app.stt.joinNote
 import com.hesab.app.ui.components.AppleGroupedCard
 import com.hesab.app.ui.components.AppleHairlineDivider
 import com.hesab.app.ui.components.AppleSectionHeader
@@ -138,7 +156,14 @@ fun TransactionSheet(
   outsideNotes: Flow<String> = emptyFlow(),
 ) {
   val isEditing = initial != null
+  val context = LocalContext.current
   val colors = AppleTheme.colors
+  var recording by remember { mutableStateOf<VoiceRecording?>(null) }
+  var voicePhase by remember { mutableStateOf<VoicePhase?>(null) }
+  var voiceError by remember { mutableStateOf<String?>(null) }
+  // Kept apart from the note until the recording ends, so unfinished text is never saved.
+  var dictated by remember { mutableStateOf(Transcript()) }
+  var closeAfterVoice by remember { mutableStateOf(false) }
 
   var type by remember { mutableStateOf(initial?.transaction?.type ?: TransactionType.EXPENSE) }
   var amountText by remember {
@@ -232,8 +257,63 @@ fun TransactionSheet(
   val hasInvalidPendingEdit by
     rememberUpdatedState(isEditing && currentDraft != lastSavedDraft && !currentDraft.isValid)
 
-  fun handleDismiss() {
-    if (isEditing && currentDraft != lastSavedDraft) {
+  fun startOrStopVoice() {
+    recording?.let {
+      it.finish()
+      return
+    }
+    voiceError = null
+    recording =
+      SpeechToText.start(
+        context,
+        object : VoiceNoteListener {
+          override fun onPhaseChanged(phase: VoicePhase) {
+            voicePhase = phase
+          }
+
+          override fun onTranscript(transcript: Transcript) {
+            dictated = transcript
+          }
+
+          override fun onEnded(text: String, error: String?) {
+            recording = null
+            voicePhase = null
+            dictated = Transcript()
+            note = joinNote(note, text)
+            voiceError = error
+          }
+        },
+      )
+  }
+
+  val recordAudioLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+      if (granted) {
+        startOrStopVoice()
+      } else {
+        voiceError = "برای ضبط یادداشت صوتی، دسترسی میکروفون لازم است."
+      }
+    }
+
+  DisposableEffect(Unit) {
+    onDispose { recording?.cancel() }
+  }
+
+  fun saveAndClose() {
+    recording?.let {
+      closeAfterVoice = true
+      it.finish()
+      return
+    }
+    if (!isEditing) {
+      if (persistCurrentDraft()) {
+        onDismiss()
+      } else {
+        errorText = "لطفاً مبلغ معتبر وارد کنید"
+      }
+      return
+    }
+    if (currentDraft != lastSavedDraft) {
       if (currentDraft.isValid) {
         if (persistCurrentDraft()) {
           lastSavedDraft = currentDraft
@@ -261,11 +341,19 @@ fun TransactionSheet(
       },
     )
 
+  LaunchedEffect(closeAfterVoice, recording) {
+    if (closeAfterVoice && recording == null) {
+      closeAfterVoice = false
+      // Stay open to show what went wrong, unless the sheet was already swiped away.
+      if (voiceError == null || !sheetState.isVisible) saveAndClose()
+    }
+  }
+
   val jalaliDate = JalaliCalendar.fromGregorian(LocalDate.ofEpochDay(epochDay))
   val todayEpochDay = LocalDate.now().toEpochDay()
 
   ModalBottomSheet(
-    onDismissRequest = { handleDismiss() },
+    onDismissRequest = { if (isEditing) saveAndClose() else onDismiss() },
     sheetState = sheetState,
     containerColor = colors.groupedBackground,
     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
@@ -334,7 +422,7 @@ fun TransactionSheet(
 
         if (isEditing) {
           Box(modifier = Modifier.widthIn(min = 76.dp), contentAlignment = Alignment.CenterEnd) {
-            TextButton(onClick = { handleDismiss() }) {
+            TextButton(onClick = { saveAndClose() }) {
               Text(
                 text = "بستن",
                 color = colors.systemBlue,
@@ -570,30 +658,102 @@ fun TransactionSheet(
 
         // Note Row
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
-          Text(
-            text = "توضیحات",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.secondaryLabel,
-          )
-          Spacer(modifier = Modifier.height(4.dp))
-          BasicTextField(
-            value = note,
-            onValueChange = { note = it },
-            singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.label),
-            cursorBrush = SolidColor(colors.systemBlue),
+          Row(
             modifier = Modifier.fillMaxWidth(),
-            decorationBox = { inner ->
-              if (note.isEmpty()) {
-                Text(
-                  text = "یادداشت اختیاری...",
-                  style = MaterialTheme.typography.bodyLarge,
-                  color = colors.tertiaryLabel,
-                )
-              }
-              inner()
-            },
-          )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = "توضیحات",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.secondaryLabel,
+              )
+              Spacer(modifier = Modifier.height(4.dp))
+              val unsettledLength = dictated.unsettledLength
+              val noteVisualTransformation =
+                remember(unsettledLength, colors.label) {
+                  if (unsettledLength == 0) {
+                    VisualTransformation.None
+                  } else {
+                    VisualTransformation { input ->
+                      val styled =
+                        AnnotatedString.Builder(input.text).apply {
+                          addStyle(
+                            SpanStyle(color = colors.label.copy(alpha = 0.48f)),
+                            (input.length - unsettledLength).coerceAtLeast(0),
+                            input.length,
+                          )
+                        }
+                      TransformedText(styled.toAnnotatedString(), OffsetMapping.Identity)
+                    }
+                  }
+                }
+              val shownNote = joinNote(note, dictated.text)
+              BasicTextField(
+                value = shownNote,
+                onValueChange = { note = it },
+                readOnly = recording != null,
+                maxLines = 3,
+                visualTransformation = noteVisualTransformation,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.label),
+                cursorBrush = SolidColor(colors.systemBlue),
+                modifier = Modifier.fillMaxWidth(),
+                decorationBox = { inner ->
+                  if (shownNote.isEmpty()) {
+                    Text(
+                      text = "یادداشت اختیاری...",
+                      style = MaterialTheme.typography.bodyLarge,
+                      color = colors.tertiaryLabel,
+                    )
+                  }
+                  inner()
+                },
+              )
+            }
+            val isActive = voicePhase != null
+            val micTint = if (isActive) Color.White else colors.systemBlue
+            val micBg =
+              if (isActive) colors.systemRed else colors.systemBlue.copy(alpha = 0.14f)
+            Box(
+              modifier =
+                Modifier.size(38.dp)
+                  .clip(RoundedCornerShape(12.dp))
+                  .background(micBg)
+                  .clickable {
+                    if (SpeechToText.hasRecordAudioPermission(context)) {
+                      startOrStopVoice()
+                    } else {
+                      recordAudioLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
+                  },
+              contentAlignment = Alignment.Center,
+            ) {
+              Icon(
+                imageVector = if (isActive) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                contentDescription = if (isActive) "توقف ضبط" else "یادداشت صوتی آفلاین",
+                tint = micTint,
+                modifier = Modifier.size(20.dp),
+              )
+            }
+          }
+          val statusMsg =
+            when (voicePhase) {
+              VoicePhase.PREPARING -> "در حال آماده‌سازی مدل صوتی آفلاین..."
+              VoicePhase.LISTENING -> "در حال گوش دادن... صحبت کنید و برای توقف بزنید"
+              VoicePhase.FINISHING -> "در حال نهایی‌سازی متن..."
+              null -> voiceError
+            }
+          if (!statusMsg.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+              text = statusMsg,
+              style = MaterialTheme.typography.bodySmall,
+              color =
+                if (voiceError != null && voicePhase == null) colors.systemRed
+                else colors.systemBlue,
+            )
+          }
         }
       }
 
@@ -719,13 +879,7 @@ fun TransactionSheet(
               .padding(horizontal = 16.dp, vertical = 12.dp)
         ) {
           Surface(
-            onClick = {
-              if (persistCurrentDraft()) {
-                onDismiss()
-              } else {
-                errorText = "لطفاً مبلغ معتبر وارد کنید"
-              }
-            },
+            onClick = { saveAndClose() },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(14.dp),
             color = colors.systemBlue,
