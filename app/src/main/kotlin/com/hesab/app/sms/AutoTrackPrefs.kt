@@ -36,10 +36,12 @@ object AutoTrackPrefs {
       .apply()
   }
 
+  fun hasReceiveSmsPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECEIVE_SMS) ==
+      PackageManager.PERMISSION_GRANTED
+
   fun hasSmsPermissions(context: Context): Boolean {
-    val receive =
-      ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECEIVE_SMS) ==
-        PackageManager.PERMISSION_GRANTED
+    val receive = hasReceiveSmsPermission(context)
     val read =
       ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_SMS) ==
         PackageManager.PERMISSION_GRANTED
@@ -50,7 +52,7 @@ object AutoTrackPrefs {
     NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
 
   fun isAnyAutoTrackActive(context: Context): Boolean =
-    (hasSmsPermissions(context) && isEnabled(context)) ||
+    (hasReceiveSmsPermission(context) && isEnabled(context)) ||
       (hasNotificationAccess(context) && isNotificationEnabled(context))
 
   fun openNotificationListenerSettings(context: Context) {

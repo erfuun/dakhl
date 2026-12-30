@@ -90,6 +90,9 @@ fun AutoTrackSheet(
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val colors = AppleTheme.colors
 
+  var hasReceiveSmsPermission by remember {
+    mutableStateOf(AutoTrackPrefs.hasReceiveSmsPermission(context))
+  }
   var hasSmsPermission by remember { mutableStateOf(AutoTrackPrefs.hasSmsPermissions(context)) }
   var isSmsEnabled by remember { mutableStateOf(AutoTrackPrefs.isEnabled(context)) }
   var hasNotificationAccess by remember {
@@ -105,8 +108,9 @@ fun AutoTrackSheet(
 
   val permissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+      hasReceiveSmsPermission = AutoTrackPrefs.hasReceiveSmsPermission(context)
       hasSmsPermission = AutoTrackPrefs.hasSmsPermissions(context)
-      if (hasSmsPermission) {
+      if (hasReceiveSmsPermission) {
         AutoTrackPrefs.setEnabled(context, true)
         isSmsEnabled = true
         onStatusChanged()
@@ -120,6 +124,7 @@ fun AutoTrackSheet(
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
         hasNotificationAccess = AutoTrackPrefs.hasNotificationAccess(context)
+        hasReceiveSmsPermission = AutoTrackPrefs.hasReceiveSmsPermission(context)
         hasSmsPermission = AutoTrackPrefs.hasSmsPermissions(context)
         onStatusChanged()
       }
@@ -192,16 +197,16 @@ fun AutoTrackSheet(
             )
             Text(
               text =
-                if (hasSmsPermission && isSmsEnabled) "فعال برای پیامک‌های جدید"
+                if (hasReceiveSmsPermission && isSmsEnabled) "فعال برای پیامک‌های جدید"
                 else "پیامک برداشت و واریز را خودکار ثبت می‌کند",
               style = MaterialTheme.typography.bodySmall,
               color = colors.secondaryLabel,
             )
           }
           Switch(
-            checked = hasSmsPermission && isSmsEnabled,
+            checked = hasReceiveSmsPermission && isSmsEnabled,
             onCheckedChange = { checked ->
-              if (checked && !hasSmsPermission) {
+              if (checked && !hasReceiveSmsPermission) {
                 permissionLauncher.launch(
                   arrayOf(
                     Manifest.permission.RECEIVE_SMS,
