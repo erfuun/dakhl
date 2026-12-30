@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Telephony
 import com.hesab.app.HesabApplication
+import com.hesab.app.quicknote.QuickNoteDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,7 +39,10 @@ class BankSmsReceiver : BroadcastReceiver() {
 
     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
       try {
-        app.repository.saveParsedSmsTransaction(parsed)
+        val saved = app.repository.saveParsedSmsTransactionAndGetEntity(parsed)
+        if (saved != null) {
+          QuickNoteDispatcher.onTransactionCaptured(context.applicationContext, saved)
+        }
       } finally {
         pendingResult.finish()
       }

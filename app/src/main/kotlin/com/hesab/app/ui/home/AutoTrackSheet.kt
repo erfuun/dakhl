@@ -1,6 +1,7 @@
 package com.hesab.app.ui.home
 
 import android.Manifest
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -25,6 +26,7 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MarkEmailRead
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
@@ -60,6 +62,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.hesab.app.HesabApplication
 import com.hesab.app.data.SmsSyncResult
+import com.hesab.app.quicknote.QuickNotePrefs
 import com.hesab.app.sms.AutoTrackPrefs
 import com.hesab.app.sms.BankSmsParser
 import com.hesab.app.sms.SenderFilterMode
@@ -98,10 +101,24 @@ fun AutoTrackSheet(
   var isNotificationEnabled by remember {
     mutableStateOf(AutoTrackPrefs.isNotificationEnabled(context))
   }
+  var hasPostNotificationPermission by remember {
+    mutableStateOf(QuickNotePrefs.hasPostNotificationPermission(context))
+  }
+  var isQuickNoteEnabled by remember {
+    mutableStateOf(QuickNotePrefs.isNotificationEnabled(context))
+  }
   var isScanning by remember { mutableStateOf(false) }
   var pastedSms by remember { mutableStateOf("") }
   var showSenderManager by remember { mutableStateOf(false) }
   var senderSummary by remember { mutableStateOf(buildSenderFilterSummary(context)) }
+
+  val postNotificationPermissionLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+      hasPostNotificationPermission = QuickNotePrefs.hasPostNotificationPermission(context)
+      if (!hasPostNotificationPermission) {
+        onMessage("برای نمایش اعلان، دسترسی اعلان لازم است.")
+      }
+    }
 
   val permissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
@@ -119,6 +136,7 @@ fun AutoTrackSheet(
   DisposableEffect(lifecycleOwner) {
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
+        hasPostNotificationPermission = QuickNotePrefs.hasPostNotificationPermission(context)
         hasNotificationAccess = AutoTrackPrefs.hasNotificationAccess(context)
         hasSmsPermission = AutoTrackPrefs.hasSmsPermissions(context)
         onStatusChanged()
@@ -390,6 +408,63 @@ fun AutoTrackSheet(
             contentDescription = null,
             tint = colors.tertiaryLabel,
             modifier = Modifier.size(18.dp),
+          )
+        }
+      }
+
+      // Quick Note Card
+      AppleGroupedCard {
+        // Notification for a new expense
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier =
+              Modifier.size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.systemBlue.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.NotificationsNone,
+              contentDescription = null,
+              tint = colors.systemBlue,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "اعلان یادداشت سریع",
+              style = MaterialTheme.typography.bodyLarge,
+              fontWeight = FontWeight.Medium,
+              color = colors.label,
+            )
+            Text(
+              text = "پس از ثبت خودکار هر هزینه، اعلانی برای نوشتن یادداشت نشان می‌دهد",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.secondaryLabel,
+            )
+          }
+          Switch(
+            checked = hasPostNotificationPermission && isQuickNoteEnabled,
+            onCheckedChange = { checked ->
+              QuickNotePrefs.setNotificationEnabled(context, checked)
+              isQuickNoteEnabled = checked
+              if (
+                checked &&
+                  !hasPostNotificationPermission &&
+                  Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+              ) {
+                postNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+              }
+            },
+            colors =
+              SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = colors.systemGreen,
+              ),
           )
         }
       }

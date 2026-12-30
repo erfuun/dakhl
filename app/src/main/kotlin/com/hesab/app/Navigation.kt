@@ -14,7 +14,12 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,15 +32,20 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.NavDisplay
 import com.hesab.app.analytics.ReportPrefs
+import com.hesab.app.data.local.TransactionWithCategory
 import com.hesab.app.ui.HesabViewModel
 import com.hesab.app.ui.analytics.AnalyticsScreen
 import com.hesab.app.ui.categories.CategoriesScreen
 import com.hesab.app.ui.home.HomeScreen
+import com.hesab.app.ui.home.TransactionSheet
 import com.hesab.app.ui.loans.LoansScreen
 import com.hesab.app.ui.theme.AppleTheme
 
 @Composable
-fun MainNavigation() {
+fun MainNavigation(
+  pendingOpenTransactionId: Long? = null,
+  onConsumePendingTransactionId: () -> Unit = {},
+) {
   val context = LocalContext.current
   val app = context.applicationContext as HesabApplication
   val viewModel: HesabViewModel =
@@ -51,6 +61,31 @@ fun MainNavigation() {
   val loans by viewModel.loans.collectAsStateWithLifecycle()
   val backStack = rememberNavBackStack(HomeRoute)
 
+  // Each open transaction gets its own sheet. One opened from a notification stacks on top of
+  // whatever is already open, so it never replaces fields the user is still editing.
+  var openTransactions by remember { mutableStateOf(emptyList<TransactionWithCategory>()) }
+
+  fun openTransaction(item: TransactionWithCategory) {
+    if (openTransactions.none { it.transaction.id == item.transaction.id }) {
+      openTransactions = openTransactions + item
+    }
+  }
+
+  fun closeTransaction(id: Long) {
+    openTransactions = openTransactions.filterNot { it.transaction.id == id }
+  }
+
+  LaunchedEffect(pendingOpenTransactionId) {
+    val id = pendingOpenTransactionId ?: return@LaunchedEffect
+    val item = viewModel.getTransaction(id)
+    if (item != null) {
+      openTransaction(item)
+    } else {
+      viewModel.showSnackbar("این تراکنش دیگر وجود ندارد.")
+    }
+    onConsumePendingTransactionId()
+  }
+
   Crossfade(targetState = uiState.isLoading, label = "app_loading_transition") { loading ->
     if (loading) {
       DakhlLoadingScreen()
@@ -63,6 +98,7 @@ fun MainNavigation() {
             entry<HomeRoute> {
               HomeScreen(
                 uiState = uiState,
+                onOpenTransaction = ::openTransaction,
                 onPreviousMonth = viewModel::previousMonth,
                 onNextMonth = viewModel::nextMonth,
                 onToggleCurrency = viewModel::toggleCurrencyUnit,
@@ -116,6 +152,25 @@ fun MainNavigation() {
             }
           },
       )
+    }
+  }
+
+  // The sheet resets the category if it is missing from the list, so wait for categories to load.
+  if (!uiState.isLoading) {
+    for (item in openTransactions) {
+      key(item.transaction.id) {
+        TransactionSheet(
+          initial = item,
+          categories = uiState.categories,
+          currencyUnit = uiState.currencyUnit,
+          onDismiss = { closeTransaction(item.transaction.id) },
+          onSave = viewModel::saveTransaction,
+          onDelete = { transaction ->
+            viewModel.deleteTransaction(transaction)
+            closeTransaction(transaction.id)
+          },
+        )
+      }
     }
   }
 }

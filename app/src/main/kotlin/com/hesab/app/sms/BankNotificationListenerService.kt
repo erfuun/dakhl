@@ -4,6 +4,7 @@ import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.hesab.app.HesabApplication
+import com.hesab.app.quicknote.QuickNoteDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,7 +30,12 @@ class BankNotificationListenerService : NotificationListenerService() {
     val parsed = BankSmsParser.parse(title, body, sbn.postTime) ?: return
     val app = applicationContext as? HesabApplication ?: return
 
-    serviceScope.launch { app.repository.saveParsedSmsTransaction(parsed) }
+    serviceScope.launch {
+      val saved = app.repository.saveParsedSmsTransactionAndGetEntity(parsed)
+      if (saved != null) {
+        QuickNoteDispatcher.onTransactionCaptured(applicationContext, saved)
+      }
+    }
   }
 
   override fun onDestroy() {
