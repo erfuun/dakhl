@@ -22,6 +22,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Alarm
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Lock
@@ -114,6 +115,10 @@ fun AutoTrackSheet(
   var isNightlyReminderEnabled by remember {
     mutableStateOf(QuickNotePrefs.isNightlyReminderEnabled(context))
   }
+  var hasOverlayPermission by remember {
+    mutableStateOf(QuickNotePrefs.hasOverlayPermission(context))
+  }
+  var isOverlayEnabled by remember { mutableStateOf(QuickNotePrefs.isOverlayEnabled(context)) }
   var isScanning by remember { mutableStateOf(false) }
   var pastedSms by remember { mutableStateOf("") }
   var showSenderManager by remember { mutableStateOf(false) }
@@ -180,6 +185,7 @@ fun AutoTrackSheet(
     val observer = LifecycleEventObserver { _, event ->
       if (event == Lifecycle.Event.ON_RESUME) {
         hasPostNotificationPermission = QuickNotePrefs.hasPostNotificationPermission(context)
+        hasOverlayPermission = QuickNotePrefs.hasOverlayPermission(context)
         hasNotificationAccess = AutoTrackPrefs.hasNotificationAccess(context)
         hasReceiveSmsPermission = AutoTrackPrefs.hasReceiveSmsPermission(context)
         hasSmsPermission = AutoTrackPrefs.hasSmsPermissions(context)
@@ -510,7 +516,11 @@ fun AutoTrackSheet(
 
         AppleHairlineDivider(insetStart = 66.dp)
 
+<<<<<<< HEAD
         // 9 PM reminder for expenses without a note
+=======
+        // Pop-up while the phone is in use
+>>>>>>> 0b4f362 (feat: add quick-note pop-up over other apps)
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
           verticalAlignment = Alignment.CenterVertically,
@@ -551,6 +561,63 @@ fun AutoTrackSheet(
             onCheckedChange = { checked ->
               if (checked) withNotificationPermission { setNightlyReminderEnabled(true) }
               else setNightlyReminderEnabled(false)
+            },
+            colors =
+              SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = colors.systemGreen,
+              ),
+          )
+        }
+
+        AppleHairlineDivider(insetStart = 66.dp)
+
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier =
+              Modifier.size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.systemIndigo.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Bolt,
+              contentDescription = null,
+              tint = colors.systemIndigo,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "پاپ‌آپ بالای صفحه",
+              style = MaterialTheme.typography.bodyLarge,
+              fontWeight = FontWeight.Medium,
+              color = colors.label,
+            )
+            Text(
+              text =
+                if (hasOverlayPermission && isOverlayEnabled)
+                  "هنگام روشن بودن گوشی، برای ثبت فوری یادداشت ظاهر می‌شود"
+                else if (!hasOverlayPermission)
+                  "نیاز به مجوز نمایش روی سایر برنامه‌ها دارد"
+                else "غیرفعال است",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.secondaryLabel,
+            )
+          }
+          Switch(
+            checked = hasOverlayPermission && isOverlayEnabled,
+            onCheckedChange = { checked ->
+              QuickNotePrefs.setOverlayEnabled(context, checked)
+              isOverlayEnabled = checked
+              if (checked && !hasOverlayPermission) {
+                QuickNotePrefs.openOverlaySettings(context)
+                onMessage("مجوز نمایش روی سایر برنامه‌ها را برای Dakhl فعال کنید.")
+              }
             },
             colors =
               SwitchDefaults.colors(
