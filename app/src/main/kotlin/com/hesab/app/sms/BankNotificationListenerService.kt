@@ -1,6 +1,7 @@
 package com.hesab.app.sms
 
 import android.app.Notification
+import android.provider.Telephony
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.hesab.app.HesabApplication
@@ -10,6 +11,41 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
+/** Used in addition to the default SMS app, in case Android doesn't report one. */
+private val COMMON_SMS_APPS =
+  setOf("com.google.android.apps.messaging", "com.samsung.android.messaging", "com.android.mms")
+
+/** Words that Iranian banks use in the package names of their apps. */
+private val BANK_APP_WORDS =
+  listOf(
+    "bank",
+    "mellat",
+    "melli",
+    "saman",
+    "pasargad",
+    "tejarat",
+    "saderat",
+    "sepah",
+    "keshavarzi",
+    "ayandeh",
+    "refah",
+    "maskan",
+    "parsian",
+    "resalat",
+    "karafarin",
+    "wepod",
+    "mobillet",
+  )
+
+/**
+ * Whether bank messages can come from this app: an SMS app or a bank's own app. Others, such as mail,
+ * chat and shopping apps, also mention purchases and amounts.
+ */
+internal fun canShowBankMessages(packageName: String, defaultSmsApp: String?): Boolean =
+  packageName == defaultSmsApp ||
+    packageName in COMMON_SMS_APPS ||
+    BANK_APP_WORDS.any { packageName.lowercase().contains(it) }
+
 class BankNotificationListenerService : NotificationListenerService() {
   private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -17,6 +53,7 @@ class BankNotificationListenerService : NotificationListenerService() {
     if (sbn == null) return
     if (sbn.packageName == packageName) return
     if (!AutoTrackPrefs.isNotificationEnabled(this)) return
+    if (!canShowBankMessages(sbn.packageName, Telephony.Sms.getDefaultSmsPackage(this))) return
 
     val extras = sbn.notification?.extras ?: return
     val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty().trim()
