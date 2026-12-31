@@ -8,11 +8,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.SystemUpdate
@@ -102,7 +105,10 @@ fun UpdateSheet(
     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
   ) {
     Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+      modifier =
+        Modifier.fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = 16.dp, vertical = 4.dp),
       verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
       Row(
@@ -185,11 +191,18 @@ fun UpdateSheet(
                 color = colors.secondaryLabel,
               )
               Spacer(modifier = Modifier.height(6.dp))
-              Text(
-                text = release.releaseNotes,
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.label,
-              )
+              Box(
+                modifier =
+                  Modifier.fillMaxWidth()
+                    .heightIn(max = 260.dp)
+                    .verticalScroll(rememberScrollState())
+              ) {
+                Text(
+                  text = release.releaseNotes,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = colors.label,
+                )
+              }
             }
           }
 
