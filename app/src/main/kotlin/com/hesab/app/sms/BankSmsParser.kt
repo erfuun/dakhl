@@ -174,10 +174,22 @@ object BankSmsParser {
 
   private val GREGORIAN_YEAR_REGEX = Regex("""20[23]\d""")
 
+  /** An amount right after one of [AMOUNT_LABELS]. */
+  private val LABELLED_AMOUNT_REGEX =
+    Regex("""(?:${AMOUNT_LABELS.joinToString("|")})[ \t:：()=+-]*\d""")
+
+  /** A label with a kind of payment, right before a plain amount, e.g. "خرید پایانه 530000". */
+  private val DESCRIBED_LABEL_REGEX =
+    Regex("""(?:برداشت|خرید|پرداخت)\s+(?:از\s+)?(?:پایانه|خودپرداز|اینترنتی|شتابی)(?:\s+فروش)?\s*[:：]?\s*$""")
+
+  /** Money that moved, which account messages describe and advertising with a price doesn't. */
+  private val ACCOUNT_MOVEMENT_REGEX =
+    Regex("""(?:برداشت|واریز|کسر|انتقال|افزایش موجودی)\D{0,20}\d""")
+
   /** A stated account balance, but not a remaining data or call quota, which advertising mentions. */
   private val BALANCE_REGEX =
     Regex(
-      """(?:مانده|موجودی)(?![^\d\n]{0,20}(?:بسته|حجم|اینترنت|مکالمه|پیامک))[^\d\n]{0,20}(?:\d{1,3}(?:[,٬.]\d{3})+|\d{4,})(?![,٬.]?\d|[^\S\n]*(?:گیگ|مگ|دقیقه|پیامک|[kmg]b|gig|meg|min|sms))""",
+      """(?:مانده|موجودی)(?![^\d\n]{0,20}(?:بسته|حجم|ترافیک|اینترنت|مکالمه|پیامک))[^\d\n]{0,20}(?:\d{1,3}(?:[,٬.]\d{3})+|\d{4,})(?![,٬.]?\d|[^\S\n]*(?:گیگ|مگ|دقیقه|پیامک|[kmg]b|gig|meg|min|sms))""",
       RegexOption.IGNORE_CASE,
     )
 
@@ -341,10 +353,10 @@ object BankSmsParser {
       return null
     }
 
-    // Some account messages carry the footer too, but those state a balance
-    if (AD_FOOTER_REGEX.containsMatchIn(lowerBody) && !BALANCE_REGEX.containsMatchIn(lowerBody)) {
-      return null
-    }
+    // Some account messages carry the footer too, but those state a movement and a balance
+    val describesMovement =
+      BALANCE_REGEX.containsMatchIn(lowerBody) && ACCOUNT_MOVEMENT_REGEX.containsMatchIn(lowerBody)
+    if (AD_FOOTER_REGEX.containsMatchIn(lowerBody) && !describesMovement) return null
 
     // Reject unpaid bill notices / invoice reminders (e.g. "قبض شما صادر شد", "قابل پرداخت")
     if (UNPAID_BILL_NOTICE_KEYWORDS.any { lowerBody.contains(it) }) {
@@ -423,12 +435,14 @@ object BankSmsParser {
       (normalizedBody.contains("تومان") || normalizedBody.contains("تومن")) &&
         !normalizedBody.contains("ریال")
     val statesBalance = BALANCE_REGEX.containsMatchIn(normalizedBody)
+    // "خرید پایانه 530000" states the amount, but with "مبلغ: 50000" as well it states the terminal
+    val allowDescribed = !LABELLED_AMOUNT_REGEX.containsMatchIn(normalizedBody)
 
     // Pass 1: Look for numbers on lines with transaction/amount keywords (skipping balance lines)
     for (line in lines) {
       if (isBalanceOrMetadataLine(line)) continue
       if (AMOUNT_LINE_KEYWORDS.any { line.contains(it) }) {
-        val parsed = extractFirstAmountFromLine(line, bodyUsesToman, statesBalance)
+        val parsed = extractFirstAmountFromLine(line, bodyUsesToman, statesBalance, allowDescribed)
         if (parsed != null) return parsed
       }
     }
@@ -436,7 +450,7 @@ object BankSmsParser {
     // Pass 2: Any non-balance line with a formatted number
     for (line in lines) {
       if (isBalanceOrMetadataLine(line)) continue
-      val parsed = extractFirstAmountFromLine(line, bodyUsesToman, statesBalance)
+      val parsed = extractFirstAmountFromLine(line, bodyUsesToman, statesBalance, allowDescribed)
       if (parsed != null) return parsed
     }
 
@@ -456,6 +470,7 @@ object BankSmsParser {
     line: String,
     defaultToman: Boolean,
     statesBalance: Boolean,
+    allowDescribed: Boolean,
   ): Long? {
     // If a single-line SMS contains "مانده" or "موجودی", only inspect text before it
     val cutIndex =
@@ -505,7 +520,7 @@ object BankSmsParser {
         }
         if (!hasImmediateCurrency) {
           if (GREGORIAN_YEAR_REGEX.matches(digitsOnly)) continue
-          if (!statesBalance && !isMarkedAsAmount(candidateText, match)) continue
+          if (!statesBalance && !isMarkedAsAmount(candidateText, match, allowDescribed)) continue
         }
       }
 
@@ -536,11 +551,16 @@ object BankSmsParser {
    * Whether a number without separators or a currency is still an amount: right after an amount label,
    * or signed at the start of its line. Otherwise it may be an opt-out number or part of a link.
    */
-  private fun isMarkedAsAmount(line: String, match: MatchResult): Boolean {
+  private fun isMarkedAsAmount(
+    line: String,
+    match: MatchResult,
+    allowDescribed: Boolean,
+  ): Boolean {
     val before = line.substring(0, match.range.first)
     if (before.isBlank() && match.groupValues[1].isNotEmpty()) return true
     val label = before.trimEnd { it.isWhitespace() || it in ":：()=+-" }
-    return AMOUNT_LABELS.any { label.endsWith(it) }
+    return AMOUNT_LABELS.any { label.endsWith(it) } ||
+      (allowDescribed && DESCRIBED_LABEL_REGEX.containsMatchIn(before))
   }
 
   private fun isPrecededByNonAmountLabel(prefixWindow: String): Boolean {
