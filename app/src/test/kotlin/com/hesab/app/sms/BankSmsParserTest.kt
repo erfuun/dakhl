@@ -213,6 +213,9 @@ class BankSmsParserTest {
 
     val adWithPrice = "خرید بسته ویژه فقط ۵۰٬۰۰۰ تومان\nلغو۱۱"
     assertNull(BankSmsParser.parse("Shop", adWithPrice, sampleTs, tehran))
+
+    val topUpPromo = "با افزایش موجودی کیف پول تا 50,000 تومان تخفیف بگیرید\nلغو11"
+    assertNull(BankSmsParser.parse("Wallet", topUpPromo, sampleTs, tehran))
   }
 
   @Test
