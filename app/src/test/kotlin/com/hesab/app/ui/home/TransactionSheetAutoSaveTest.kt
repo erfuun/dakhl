@@ -91,4 +91,14 @@ class TransactionSheetAutoSaveTest {
     assertEquals(false, resolveExcludeOverride(includeInTotals = true, category = liquidityCategory))
     assertTrue(baseDraft.isValid)
   }
+
+  @Test
+  fun takesOverOutsideNoteWithoutLosingUnsavedText() {
+    assertEquals("قهوه", mergeOutsideNote(outside = "قهوه", typed = "ناهار ", lastSaved = "ناهار"))
+    assertEquals("قهوه", mergeOutsideNote(outside = "قهوه", typed = " ", lastSaved = "ناهار"))
+    assertEquals(
+      "قهوه ناهار با علی",
+      mergeOutsideNote(outside = "قهوه", typed = "ناهار با علی", lastSaved = "ناهار"),
+    )
+  }
 }

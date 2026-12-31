@@ -78,6 +78,7 @@ import kotlin.math.roundToInt
 @Composable
 fun HomeScreen(
   uiState: HesabUiState,
+  onOpenTransaction: (TransactionWithCategory) -> Unit,
   onPreviousMonth: () -> Unit,
   onNextMonth: () -> Unit,
   onToggleCurrency: () -> Unit,
@@ -98,7 +99,6 @@ fun HomeScreen(
   var isAutoTrackActive by remember {
     mutableStateOf(AutoTrackPrefs.isAnyAutoTrackActive(context))
   }
-  var editingTransaction by remember { mutableStateOf<TransactionWithCategory?>(null) }
   val colors = AppleTheme.colors
 
   LaunchedEffect(Unit) {
@@ -249,10 +249,7 @@ fun HomeScreen(
                   AppleTransactionRow(
                     item = item,
                     unit = uiState.currencyUnit,
-                    onClick = {
-                      editingTransaction = item
-                      showAddSheet = true
-                    },
+                    onClick = { onOpenTransaction(item) },
                   )
                   if (index < uiState.transactions.lastIndex) {
                     AppleHairlineDivider(insetStart = 66.dp)
@@ -266,10 +263,7 @@ fun HomeScreen(
 
       // iOS-style floating pill primary CTA
       Surface(
-        onClick = {
-          editingTransaction = null
-          showAddSheet = true
-        },
+        onClick = { showAddSheet = true },
         modifier =
           Modifier.align(Alignment.BottomCenter)
             .navigationBarsPadding()
@@ -301,7 +295,7 @@ fun HomeScreen(
 
   if (showAddSheet) {
     TransactionSheet(
-      initial = editingTransaction,
+      initial = null,
       categories = uiState.categories,
       currencyUnit = uiState.currencyUnit,
       onDismiss = { showAddSheet = false },

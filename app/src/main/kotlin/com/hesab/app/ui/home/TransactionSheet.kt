@@ -79,6 +79,8 @@ import com.hesab.app.util.parseUserAmountToRial
 import com.hesab.app.util.rialToUnitAmount
 import java.time.LocalDate
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 internal const val TEXT_AUTOSAVE_DEBOUNCE_MS = 350L
 private const val SAVED_BADGE_DURATION_MS = 1_800L
@@ -105,6 +107,10 @@ internal fun resolveExcludeOverride(
   return if (!includeInTotals == defaultExcluded) null else !includeInTotals
 }
 
+/** Takes over a note saved outside the sheet, but keeps text that was typed and not saved yet. */
+internal fun mergeOutsideNote(outside: String, typed: String, lastSaved: String): String =
+  if (typed.isBlank() || typed.trim() == lastSaved) outside else "$outside ${typed.trim()}"
+
 internal fun autoSaveDelayMillis(
   previous: TransactionDraft,
   current: TransactionDraft,
@@ -129,6 +135,7 @@ fun TransactionSheet(
   onDismiss: () -> Unit,
   onSave: (Long, String, TransactionType, Long, String, Long, Long, String?, String?, Boolean?) -> Boolean,
   onDelete: (TransactionEntity) -> Unit,
+  outsideNotes: Flow<String> = emptyFlow(),
 ) {
   val isEditing = initial != null
   val colors = AppleTheme.colors
@@ -183,6 +190,11 @@ fun TransactionSheet(
     )
 
   var lastSavedDraft by remember { mutableStateOf(currentDraft) }
+
+  // Without this, the next autosave would overwrite a note saved from a notification meanwhile
+  LaunchedEffect(Unit) {
+    outsideNotes.collect { note = mergeOutsideNote(it, note, lastSavedDraft.note) }
+  }
 
   fun persistCurrentDraft(): Boolean {
     return onSave(

@@ -14,6 +14,8 @@ import com.hesab.app.sms.ParsedBankSms
 import com.hesab.app.util.toPersianDigits
 import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -32,6 +34,8 @@ data class ScannedSmsMessage(
   val timestampMillis: Long,
 )
 
+data class NoteChange(val transactionId: Long, val note: String)
+
 sealed interface DeleteCategoryResult {
   data object Deleted : DeleteCategoryResult
   data object HasTransactions : DeleteCategoryResult
@@ -39,6 +43,10 @@ sealed interface DeleteCategoryResult {
 }
 
 interface HesabRepository {
+  /** Notes saved with [updateTransactionNote], for a transaction sheet that is already open. */
+  val noteChanges: Flow<NoteChange>
+    get() = emptyFlow()
+
   suspend fun ensureDefaultCategories()
 
   fun observeTransactionsInRange(
@@ -52,7 +60,11 @@ interface HesabRepository {
 
   suspend fun saveParsedSmsTransaction(parsed: ParsedBankSms): Boolean
 
+  suspend fun saveParsedSmsTransactionAndGetEntity(parsed: ParsedBankSms): TransactionEntity? = null
+
   suspend fun getTransactionWithCategory(transactionId: Long): TransactionWithCategory? = null
+
+  suspend fun updateTransactionNote(transactionId: Long, note: String): Boolean = false
 
   suspend fun reconcileSmsTransactions(
     scannedMessages: List<ScannedSmsMessage>,
@@ -86,6 +98,9 @@ interface HesabRepository {
 
 class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
   private val smsImportMutex = Mutex()
+  private val mutableNoteChanges = MutableSharedFlow<NoteChange>(extraBufferCapacity = 16)
+
+  override val noteChanges: Flow<NoteChange> = mutableNoteChanges
 
   override suspend fun ensureDefaultCategories() {
     if (dao.categoryCount() == 0) {
@@ -122,9 +137,14 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
   }
 
   override suspend fun saveParsedSmsTransaction(parsed: ParsedBankSms): Boolean =
+    saveParsedSmsTransactionAndGetEntity(parsed) != null
+
+  override suspend fun saveParsedSmsTransactionAndGetEntity(
+    parsed: ParsedBankSms
+  ): TransactionEntity? =
     smsImportMutex.withLock {
       ensureDefaultCategories()
-      if (dao.countBySmsHash(parsed.smsHash) > 0) return@withLock false
+      if (dao.countBySmsHash(parsed.smsHash) > 0) return@withLock null
       if (
         dao.countSimilarTransactions(
           amountRial = parsed.amountRial,
@@ -133,16 +153,16 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
           windowMillis = DUPLICATE_WINDOW_MILLIS,
         ) > 0
       ) {
-        return@withLock false
+        return@withLock null
       }
       if (tryMergeSmsIntoPaidLoanTransaction(parsed)) {
-        return@withLock false
+        return@withLock null
       }
       val categories = dao.getCategoriesByType(parsed.type)
       val matched =
         categories.firstOrNull { it.name == parsed.suggestedCategoryName }
           ?: categories.firstOrNull()
-          ?: return@withLock false
+          ?: return@withLock null
       val entity =
         TransactionEntity(
           amountRial = parsed.amountRial,
@@ -156,14 +176,25 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
           smsSender = parsed.sender,
         )
       val insertedId = dao.insertTransaction(entity)
+      val saved = entity.copy(id = insertedId)
       if (parsed.type == TransactionType.EXPENSE) {
-        autoLinkTransactionToMatchingInstallment(entity.copy(id = insertedId))
+        autoLinkTransactionToMatchingInstallment(saved)
       }
-      true
+      saved
     }
 
   override suspend fun getTransactionWithCategory(transactionId: Long): TransactionWithCategory? =
     dao.getTransactionWithCategoryById(transactionId)
+
+  override suspend fun updateTransactionNote(transactionId: Long, note: String): Boolean =
+    smsImportMutex.withLock {
+      val trimmed = note.trim()
+      if (transactionId <= 0L || trimmed.isEmpty()) return@withLock false
+      val existing = dao.getTransactionById(transactionId) ?: return@withLock false
+      dao.updateTransaction(existing.copy(note = trimmed))
+      mutableNoteChanges.tryEmit(NoteChange(transactionId, trimmed))
+      true
+    }
 
   override suspend fun reconcileSmsTransactions(
     scannedMessages: List<ScannedSmsMessage>,

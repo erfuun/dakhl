@@ -363,7 +363,7 @@ class RoomHesabRepositoryTest {
   }
 }
 
-private class InMemoryHesabDao : HesabDao {
+internal class InMemoryHesabDao : HesabDao {
   private val categories = MutableStateFlow<List<CategoryEntity>>(emptyList())
   private val transactions = MutableStateFlow<List<TransactionEntity>>(emptyList())
   private val loans = MutableStateFlow<List<LoanEntity>>(emptyList())
