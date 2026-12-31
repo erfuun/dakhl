@@ -424,6 +424,11 @@ internal class InMemoryHesabDao : HesabDao {
   override suspend fun getAutoTrackedTransactions(): List<TransactionEntity> =
     transactions.value.filter { it.smsHash != null }.sortedByDescending { it.createdAtMillis }
 
+  override suspend fun getTransactionsForEpochDay(epochDay: Long): List<TransactionEntity> =
+    transactions.value
+      .filter { it.epochDay == epochDay }
+      .sortedByDescending { it.createdAtMillis }
+
   override suspend fun getTransactionsByType(type: TransactionType): List<TransactionEntity> =
     transactions.value.filter { it.type == type }.sortedBy { it.epochDay }
 

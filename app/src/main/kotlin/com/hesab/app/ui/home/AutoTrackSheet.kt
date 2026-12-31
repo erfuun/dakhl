@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Alarm
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Lock
@@ -110,6 +111,9 @@ fun AutoTrackSheet(
   var isQuickNoteEnabled by remember {
     mutableStateOf(QuickNotePrefs.isNotificationEnabled(context))
   }
+  var isNightlyReminderEnabled by remember {
+    mutableStateOf(QuickNotePrefs.isNightlyReminderEnabled(context))
+  }
   var isScanning by remember { mutableStateOf(false) }
   var pastedSms by remember { mutableStateOf("") }
   var showSenderManager by remember { mutableStateOf(false) }
@@ -135,6 +139,11 @@ fun AutoTrackSheet(
       settingAwaitingPermission = turnOn
       postNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
+  }
+
+  fun setNightlyReminderEnabled(enabled: Boolean) {
+    QuickNotePrefs.setNightlyReminderEnabled(context, enabled)
+    isNightlyReminderEnabled = enabled
   }
 
   fun setQuickNoteEnabled(enabled: Boolean) {
@@ -490,6 +499,58 @@ fun AutoTrackSheet(
             onCheckedChange = { checked ->
               if (checked) withNotificationPermission { setQuickNoteEnabled(true) }
               else setQuickNoteEnabled(false)
+            },
+            colors =
+              SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = colors.systemGreen,
+              ),
+          )
+        }
+
+        AppleHairlineDivider(insetStart = 66.dp)
+
+        // 9 PM reminder for expenses without a note
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          Box(
+            modifier =
+              Modifier.size(38.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.systemOrange.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Alarm,
+              contentDescription = null,
+              tint = colors.systemOrange,
+              modifier = Modifier.size(20.dp),
+            )
+          }
+          Spacer(modifier = Modifier.width(12.dp))
+          Column(modifier = Modifier.weight(1f)) {
+            Text(
+              text = "یادآوری شبانه ساعت ۲۱:۰۰",
+              style = MaterialTheme.typography.bodyLarge,
+              fontWeight = FontWeight.Medium,
+              color = colors.label,
+            )
+            Text(
+              text =
+                if (isNightlyReminderEnabled && !hasPostNotificationPermission)
+                  "اعلان‌های Dakhl در تنظیمات اندروید بسته است"
+                else "اگر هزینه‌های امروز بدون یادداشت باشند ساعت ۹ شب یادآوری می‌کند",
+              style = MaterialTheme.typography.bodySmall,
+              color = colors.secondaryLabel,
+            )
+          }
+          Switch(
+            checked = isNightlyReminderEnabled,
+            onCheckedChange = { checked ->
+              if (checked) withNotificationPermission { setNightlyReminderEnabled(true) }
+              else setNightlyReminderEnabled(false)
             },
             colors =
               SwitchDefaults.colors(
