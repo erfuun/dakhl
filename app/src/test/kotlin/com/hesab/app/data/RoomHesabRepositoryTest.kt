@@ -415,6 +415,12 @@ private class InMemoryHesabDao : HesabDao {
   override suspend fun getTransactionById(id: Long): TransactionEntity? =
     transactions.value.firstOrNull { it.id == id }
 
+  override suspend fun getTransactionWithCategoryById(id: Long): TransactionWithCategory? {
+    val transaction = getTransactionById(id) ?: return null
+    val category = categories.value.firstOrNull { it.id == transaction.categoryId } ?: return null
+    return TransactionWithCategory(transaction, category)
+  }
+
   override suspend fun getAutoTrackedTransactions(): List<TransactionEntity> =
     transactions.value.filter { it.smsHash != null }.sortedByDescending { it.createdAtMillis }
 

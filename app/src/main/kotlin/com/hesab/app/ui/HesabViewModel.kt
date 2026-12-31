@@ -19,6 +19,7 @@ import com.hesab.app.util.CurrencyUnit
 import com.hesab.app.util.JalaliCalendar
 import com.hesab.app.util.JalaliDate
 import com.hesab.app.util.JalaliYearMonth
+import com.hesab.app.util.keepHiddenRial
 import com.hesab.app.util.parseUserAmountToRial
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -231,14 +232,16 @@ class HesabViewModel(
     smsHash: String? = null,
     excludeFromTotals: Boolean? = null,
   ): Boolean {
-    val amountRial = parseUserAmountToRial(amountInput, currencyUnit.value) ?: return false
+    val unit = currencyUnit.value
+    val amountRial = parseUserAmountToRial(amountInput, unit) ?: return false
     if (categoryId <= 0L) return false
     val cleanedBank = bankName?.trim()?.takeIf { it.isNotEmpty() }
     viewModelScope.launch {
+      val original = if (id > 0L) getTransaction(id)?.transaction else null
       repository.saveTransaction(
         TransactionEntity(
           id = id,
-          amountRial = amountRial,
+          amountRial = keepHiddenRial(amountRial, original?.amountRial, unit),
           type = type,
           categoryId = categoryId,
           note = note.trim(),
@@ -252,6 +255,9 @@ class HesabViewModel(
     }
     return true
   }
+
+  suspend fun getTransaction(id: Long): TransactionWithCategory? =
+    repository.getTransactionWithCategory(id)
 
   fun deleteTransaction(transaction: TransactionEntity) {
     viewModelScope.launch { repository.deleteTransaction(transaction) }
@@ -314,7 +320,10 @@ class HesabViewModel(
   ): Boolean {
     val trimmedTitle = title.trim()
     if (trimmedTitle.isEmpty()) return false
-    val amountRial = parseUserAmountToRial(monthlyAmountInput, currencyUnit.value) ?: return false
+    val unit = currencyUnit.value
+    val inputRial = parseUserAmountToRial(monthlyAmountInput, unit) ?: return false
+    val original = loans.value.firstOrNull { it.loan.id == id }?.loan
+    val amountRial = keepHiddenRial(inputRial, original?.monthlyAmountRial, unit)
     if (categoryId <= 0L || endEpochDay < startEpochDay) return false
     val cleanedBank = bankName?.trim()?.takeIf { it.isNotEmpty() }
     viewModelScope.launch {

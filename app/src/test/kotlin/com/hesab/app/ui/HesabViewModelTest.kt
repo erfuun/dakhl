@@ -45,6 +45,41 @@ class HesabViewModelTest {
   }
 
   @Test
+  fun editingInTomanKeepsTheHiddenRialDigit() =
+    runTest(testDispatcher) {
+      val repo = FakeHesabRepository()
+      val vm = HesabViewModel(repo, initialMonth = JalaliYearMonth(1405, 10))
+      val stateJob = launch { vm.uiState.collect {} }
+      val loansJob = launch { vm.loans.collect {} }
+      advanceUntilIdle()
+      val food = vm.uiState.value.categories.first { it.type == TransactionType.EXPENSE }
+      val day = JalaliCalendar.toGregorian(1405, 10, 5).toEpochDay()
+
+      vm.toggleCurrencyUnit() // Enter both amounts in rial
+      vm.saveTransaction(0L, "123457", TransactionType.EXPENSE, food.id, "", day)
+      vm.saveLoan(0L, "وام", "1234567", day, day + 40, food.id, null, "")
+      advanceUntilIdle()
+      vm.toggleCurrencyUnit() // Edit them in toman
+      val id = vm.uiState.value.transactions.single().transaction.id
+
+      vm.saveTransaction(id, "12345", TransactionType.EXPENSE, food.id, "note", day)
+      vm.saveLoan(1L, "وام مسکن", "123456", day, day + 40, food.id, null, "")
+      advanceUntilIdle()
+      val edited = vm.uiState.value.transactions.single().transaction
+      assertEquals("note", edited.note)
+      assertEquals(123_457L, edited.amountRial)
+      assertEquals("وام مسکن", vm.loans.value.single().loan.title)
+      assertEquals(1_234_567L, vm.loans.value.single().loan.monthlyAmountRial)
+
+      vm.saveTransaction(id, "40000", TransactionType.EXPENSE, food.id, "note", day)
+      advanceUntilIdle()
+      assertEquals(400_000L, vm.uiState.value.transactions.single().transaction.amountRial)
+
+      stateJob.cancel()
+      loansJob.cancel()
+    }
+
+  @Test
   fun calculatesMonthlySummaryAndExpenseBreakdown() =
     runTest(testDispatcher) {
       val repo = FakeHesabRepository()
@@ -292,6 +327,7 @@ class HesabViewModelTest {
 }
 
 private class FakeHesabRepository : HesabRepository {
+  private val loans = MutableStateFlow<List<com.hesab.app.data.local.LoanWithInstallments>>(emptyList())
   private val categories = MutableStateFlow<List<CategoryEntity>>(emptyList())
   private val transactions = MutableStateFlow<List<TransactionEntity>>(emptyList())
   private var nextCategoryId = 1L
@@ -323,6 +359,12 @@ private class FakeHesabRepository : HesabRepository {
     } else {
       transactions.value = transactions.value.map { if (it.id == transaction.id) transaction else it }
     }
+  }
+
+  override suspend fun getTransactionWithCategory(transactionId: Long): TransactionWithCategory? {
+    val transaction = transactions.value.firstOrNull { it.id == transactionId } ?: return null
+    val category = categories.value.firstOrNull { it.id == transaction.categoryId } ?: return null
+    return TransactionWithCategory(transaction, category)
   }
 
   override suspend fun saveParsedSmsTransaction(parsed: com.hesab.app.sms.ParsedBankSms): Boolean {
@@ -392,10 +434,21 @@ private class FakeHesabRepository : HesabRepository {
     return DeleteCategoryResult.Deleted
   }
 
-  override fun observeLoans(): Flow<List<com.hesab.app.data.local.LoanWithInstallments>> =
-    MutableStateFlow(emptyList())
+  override fun observeLoans(): Flow<List<com.hesab.app.data.local.LoanWithInstallments>> = loans
 
-  override suspend fun saveLoan(loan: com.hesab.app.data.local.LoanEntity): Long = 1L
+  override suspend fun saveLoan(loan: com.hesab.app.data.local.LoanEntity): Long {
+    val saved = loan.copy(id = 1L)
+    val category = categories.value.first { it.id == saved.categoryId }
+    loans.value =
+      listOf(
+        com.hesab.app.data.local.LoanWithInstallments(
+          loan = saved,
+          category = category,
+          installments = emptyList(),
+        )
+      )
+    return saved.id
+  }
 
   override suspend fun deleteLoan(loan: com.hesab.app.data.local.LoanEntity) {}
 

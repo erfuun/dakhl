@@ -54,6 +54,20 @@ fun rialToUnitAmount(amountRial: Long, unit: CurrencyUnit): Long =
     CurrencyUnit.RIAL -> amountRial
   }
 
+/**
+ * Toman amounts don't show the last rial digit, so saving a form unchanged would reset it to zero.
+ * Returns [originalRial] if [editedRial] looks the same in [unit].
+ */
+fun keepHiddenRial(editedRial: Long, originalRial: Long?, unit: CurrencyUnit): Long =
+  if (
+    originalRial != null &&
+      rialToUnitAmount(editedRial, unit) == rialToUnitAmount(originalRial, unit)
+  ) {
+    originalRial
+  } else {
+    editedRial
+  }
+
 fun formatWithSeparators(value: Long): String {
   val digits = abs(value).toString()
   val sb = StringBuilder(digits.length + digits.length / 3)
