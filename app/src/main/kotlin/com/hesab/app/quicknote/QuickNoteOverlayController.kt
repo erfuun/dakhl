@@ -396,6 +396,9 @@ object QuickNoteOverlayController {
         val app = appContext as? HesabApplication ?: return
         if (isSaving) return
         isSaving = true
+        noteInput.isEnabled = false
+        saveBtn.isEnabled = false
+        openFullBtn.isEnabled = false
         ioScope.launch {
           val saved =
             runCatching { app.repository.updateTransactionNote(transaction.id, text) }
@@ -404,8 +407,14 @@ object QuickNoteOverlayController {
           mainHandler.post {
             isSaving = false
             if (currentPill !== pill) return@post
-            if (saved) onSaved()
-            else noteInput.error = "یادداشت ذخیره نشد؛ شاید تراکنش حذف شده باشد"
+            if (saved) {
+              onSaved()
+            } else {
+              noteInput.isEnabled = true
+              saveBtn.isEnabled = true
+              openFullBtn.isEnabled = true
+              noteInput.error = "یادداشت ذخیره نشد؛ شاید تراکنش حذف شده باشد"
+            }
           }
         }
       }

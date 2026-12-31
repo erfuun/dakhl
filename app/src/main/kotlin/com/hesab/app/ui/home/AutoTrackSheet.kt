@@ -516,11 +516,7 @@ fun AutoTrackSheet(
 
         AppleHairlineDivider(insetStart = 66.dp)
 
-<<<<<<< HEAD
         // 9 PM reminder for expenses without a note
-=======
-        // Pop-up while the phone is in use
->>>>>>> 0b4f362 (feat: add quick-note pop-up over other apps)
         Row(
           modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
           verticalAlignment = Alignment.CenterVertically,
