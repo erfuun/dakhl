@@ -173,6 +173,11 @@ object QuickNoteNotifier {
     runCatching { NotificationManagerCompat.from(context).notify(notificationId, notification) }
   }
 
+  fun cancelTransactionNotification(context: Context, txId: Long) {
+    if (txId <= 0L) return
+    NotificationManagerCompat.from(context).cancel(notificationIdForTransaction(txId))
+  }
+
   private fun buildInlineNoteAction(
     context: Context,
     transactionId: Long,
