@@ -7,6 +7,7 @@ import com.hesab.app.sms.BankMessageDoubt
 import com.hesab.app.sms.BankMessageReading
 import com.hesab.app.sms.BankSmsParser
 import com.hesab.app.sms.MessageOrigin
+import com.hesab.app.sms.SenderAccess
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -152,5 +153,36 @@ class UncertainMessagesTest {
     ask("+98500099999", withdrawal.replace("410", "420"))
     repo.rejectUncertainMessagesFrom(setOf(unknown))
     assertEquals(listOf("+98500099999"), pending().map { it.sender })
+  }
+
+  @Test
+  fun syncAsksAboutUnlistedSendersInAllowlistMode() = runTest {
+    val bankMsg =
+      ScannedSmsMessage(
+        sender = "Bank Mellat",
+        body = "برداشت: 410,000 ریال\nمانده: 9,000,000 ریال",
+        timestampMillis = now,
+        access = SenderAccess.NOT_LISTED,
+      )
+    val result =
+      repo.reconcileSmsTransactions(
+        scannedMessages = listOf(bankMsg),
+        sinceMillis = now - 60 * minute,
+        isSenderAllowed = { false },
+      )
+    assertEquals(SmsSyncResult(uncertain = 1), result)
+    assertEquals(setOf(BankMessageDoubt.SENDER_NOT_ALLOWED), pending().single().doubts)
+  }
+
+  @Test
+  fun savingFullSmsClosesTruncatedNotificationQuestion() = runTest {
+    val truncated = "برداشت: 1,250,0…"
+    ask("Bank Mellat", truncated, now)
+    assertEquals(1, pending().size)
+
+    val full = "برداشت: 1,250,000 ریال\nمانده: 9,000,000 ریال"
+    val reading = BankSmsParser.read("Bank Mellat", full, now + 5_000) as BankMessageReading.Transaction
+    repo.saveParsedSmsTransaction(reading.parsed)
+    assertTrue(pending().isEmpty())
   }
 }

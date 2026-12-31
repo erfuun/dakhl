@@ -114,7 +114,6 @@ object QuickNoteNotifier {
     post(context, notificationId, builder.build())
   }
 
-<<<<<<< HEAD
   fun showNightlyReminderNotification(context: Context, unnoted: List<TransactionEntity>) {
     if (unnoted.isEmpty()) return
     if (!QuickNotePrefs.hasPostNotificationPermission(context)) return
@@ -130,42 +129,20 @@ object QuickNoteNotifier {
       } else {
         val countFa = toPersianDigits(unnoted.size.toString())
         "$countFa تراکنش امروز هنوز یادداشت ندارند. برای ثبت یادداشت بزنید."
-=======
-  /** Only opens the app: the user should read the message before trusting its sender. */
-  fun showUncertainMessages(context: Context, pending: List<UncertainMessageEntity>) {
-    if (pending.isEmpty() || !QuickNotePrefs.hasPostNotificationPermission(context)) return
-    ensureChannels(context)
-
-    val single = pending.singleOrNull()
-    val title =
-      if (single != null) "آیا این پیام تراکنش بانکی است؟"
-      else "${toPersianDigits(pending.size.toString())} پیام نیاز به تأیید شما دارد"
-    val content =
-      if (single != null && BankMessageDoubt.AMOUNT !in single.doubts) {
-        val amount = formatAmount(single.amountRial, CurrencyUnit.TOMAN, includeUnit = true)
-        "${isolateDirection(single.sender)} • $amount — برای بررسی لمس کنید"
-      } else {
-        "تا وقتی پاسخ ندهید ثبت نمی‌شود — برای بررسی لمس کنید"
->>>>>>> f5993d7 (feat: ask about messages that may be bank transactions)
       }
 
     val openIntent =
       Intent(context, MainActivity::class.java).apply {
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-<<<<<<< HEAD
         if (single != null) {
           putExtra(EXTRA_OPEN_TRANSACTION_ID, single.id)
         } else {
           putExtra(EXTRA_OPEN_TRANSACTION_ID, unnoted.first().id)
         }
-=======
-        putExtra(EXTRA_REVIEW_MESSAGES, true)
->>>>>>> f5993d7 (feat: ask about messages that may be bank transactions)
       }
     val contentPendingIntent =
       PendingIntent.getActivity(
         context,
-<<<<<<< HEAD
         NIGHTLY_REMINDER_NOTIFICATION_ID,
         openIntent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -189,7 +166,33 @@ object QuickNoteNotifier {
     }
 
     post(context, NIGHTLY_REMINDER_NOTIFICATION_ID, builder.build())
-=======
+  }
+
+  /** Only opens the app: the user should read the message before trusting its sender. */
+  fun showUncertainMessages(context: Context, pending: List<UncertainMessageEntity>) {
+    if (pending.isEmpty() || !QuickNotePrefs.hasPostNotificationPermission(context)) return
+    ensureChannels(context)
+
+    val single = pending.singleOrNull()
+    val title =
+      if (single != null) "آیا این پیام تراکنش بانکی است؟"
+      else "${toPersianDigits(pending.size.toString())} پیام نیاز به تأیید شما دارد"
+    val content =
+      if (single != null && BankMessageDoubt.AMOUNT !in single.doubts) {
+        val amount = formatAmount(single.amountRial, CurrencyUnit.TOMAN, includeUnit = true)
+        "${isolateDirection(single.sender)} • $amount — برای بررسی لمس کنید"
+      } else {
+        "تا وقتی پاسخ ندهید ثبت نمی‌شود — برای بررسی لمس کنید"
+      }
+
+    val openIntent =
+      Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        putExtra(EXTRA_REVIEW_MESSAGES, true)
+      }
+    val contentPendingIntent =
+      PendingIntent.getActivity(
+        context,
         UNCERTAIN_MESSAGES_NOTIFICATION_ID,
         openIntent,
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -209,7 +212,6 @@ object QuickNoteNotifier {
 
   fun cancelUncertainMessages(context: Context) {
     NotificationManagerCompat.from(context).cancel(UNCERTAIN_MESSAGES_NOTIFICATION_ID)
->>>>>>> f5993d7 (feat: ask about messages that may be bank transactions)
   }
 
   fun showSavedConfirmation(context: Context, notificationId: Int, savedNote: String) {

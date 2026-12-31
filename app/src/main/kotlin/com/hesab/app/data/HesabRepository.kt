@@ -18,6 +18,7 @@ import com.hesab.app.sms.MessageOrigin
 import com.hesab.app.sms.ParsedBankSms
 import com.hesab.app.sms.SenderAccess
 import com.hesab.app.sms.SmsSenderFilter
+import com.hesab.app.sms.withAccess
 import com.hesab.app.util.toPersianDigits
 import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
@@ -612,9 +613,7 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
     getPendingUncertainMessages()
       .filter {
         abs(it.receivedAtMillis - parsed.timestampMillis) <= DUPLICATE_WINDOW_MILLIS &&
-          (it.messageKey == parsed.messageKey ||
-            (it.amountRial == parsed.amountRial && it.type == parsed.type) ||
-            isTruncatedNotificationMatch(it, parsed))
+          (it.messageKey == parsed.messageKey || isTruncatedNotificationMatch(it, parsed))
       }
       .forEach {
         dao.updateUncertainMessage(it.copy(body = "", status = UncertainMessageStatus.RECORDED))
@@ -627,7 +626,7 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
   ): Boolean {
     val trimmed = message.body.trimEnd()
     if (!trimmed.endsWith("…") && !trimmed.endsWith("...")) return false
-    return message.type == null || message.type == parsed.type
+    return BankMessageDoubt.TYPE in message.doubts || message.type == parsed.type
   }
 
   private fun questionAbout(
