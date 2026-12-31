@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import java.io.File
 import java.io.IOException
+import java.util.zip.GZIPInputStream
 
 /**
  * The bundled Persian and English model, kept in memory once loaded. Only [isLoaded] may be used outside
@@ -68,8 +69,10 @@ internal object SpeechModel {
     file.parentFile?.mkdirs()
     // Renamed only when complete, so a file with the final name is never half written.
     val unfinished = File(file.path + ".tmp")
-    // The build unpacks .gz assets and drops that suffix.
-    context.assets.open("tinyasr/$name").use { asset -> unfinished.outputStream().use(asset::copyTo) }
+    val stream =
+      runCatching { GZIPInputStream(context.assets.open("tinyasr/$name.gz")) }
+        .getOrElse { context.assets.open("tinyasr/$name") }
+    stream.use { asset -> unfinished.outputStream().use(asset::copyTo) }
     if (!unfinished.renameTo(file)) throw IOException("Could not rename $unfinished")
     return file
   }

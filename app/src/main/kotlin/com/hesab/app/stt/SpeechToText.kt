@@ -52,16 +52,17 @@ object SpeechToText {
       return null
     }
 
+    if (outsideApp) VoiceCaptureForegroundService.start(appContext)
     val microphone = Microphone(MAX_SECONDS)
     try {
       microphone.open()
     } catch (e: RuntimeException) {
+      if (outsideApp) VoiceCaptureForegroundService.stop()
       Log.w(TAG, "Microphone not opened", e)
       listener.onEnded("", "امکان دسترسی به میکروفون وجود ندارد.")
       return null
     }
 
-    if (outsideApp) VoiceCaptureForegroundService.start(appContext)
     val recording =
       VoiceRecording(
         source = microphone,

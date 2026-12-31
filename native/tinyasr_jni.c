@@ -59,7 +59,7 @@ static jlong load_models(JNIEnv *env, jobject self UNUSED, jstring speech_model,
     if (models == NULL) throw_illegal_state(env, reason);
   }
   (*env)->ReleaseStringUTFChars(env, speech_model, speech_path);
-  tinyasr_set_threads(models, (uint32_t)threads);
+  if (models != NULL) tinyasr_set_threads(models, (uint32_t)threads);
   return (jlong)(intptr_t)models;
 }
 
