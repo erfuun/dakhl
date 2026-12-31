@@ -389,39 +389,75 @@ object QuickNoteOverlayController {
             }
           }
 
+      var isSaving = false
+
+      /** Runs [onSaved] once the note is stored. If that fails, the text stays in the pill. */
+      fun saveNote(text: String, onSaved: () -> Unit) {
+        val app = appContext as? HesabApplication ?: return
+        if (isSaving) return
+        isSaving = true
+        ioScope.launch {
+          val saved =
+            runCatching { app.repository.updateTransactionNote(transaction.id, text) }
+              .getOrDefault(false)
+          if (saved) QuickNoteNotifier.cancelTransactionNotification(appContext, transaction.id)
+          mainHandler.post {
+            isSaving = false
+            if (currentPill !== pill) return@post
+            if (saved) onSaved()
+            else noteInput.error = "یادداشت ذخیره نشد؛ شاید تراکنش حذف شده باشد"
+          }
+        }
+      }
+
+      fun hideKeyboard() {
+        val imm = appContext.getSystemService(InputMethodManager::class.java)
+        imm?.hideSoftInputFromWindow(noteInput.windowToken, 0)
+      }
+
       fun saveNoteAndClose() {
         val text = noteInput.text?.toString()?.trim().orEmpty()
         if (text.isEmpty()) {
           noteInput.error = "یادداشت خالی است"
           return
         }
-        val imm = appContext.getSystemService(InputMethodManager::class.java)
-        imm?.hideSoftInputFromWindow(noteInput.windowToken, 0)
+        saveNote(text) {
+          hideKeyboard()
+          collapsedRow.visibility = View.GONE
+          expandedContainer.visibility = View.GONE
+          savedFeedbackView.visibility = View.VISIBLE
+          layoutParams.flags =
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+              WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+              WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+          layoutParams.width = WindowManager.LayoutParams.WRAP_CONTENT
+          runCatching { windowManager.updateViewLayout(rootWrapper, layoutParams) }
 
-        if (transaction.id > 0L) {
-          val app = appContext as? HesabApplication
-          if (app != null) {
-            ioScope.launch {
-              app.repository.updateTransactionNote(transaction.id, text)
-              QuickNoteNotifier.cancelTransactionNotification(appContext, transaction.id)
-            }
-          }
+          mainHandler.postDelayed(
+            { dismissAnimated(appContext, pill, fallbackToNotification = false) },
+            SAVED_BANNER_MS,
+          )
         }
+      }
 
-        collapsedRow.visibility = View.GONE
-        expandedContainer.visibility = View.GONE
-        savedFeedbackView.visibility = View.VISIBLE
-        layoutParams.flags =
-          WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
-        layoutParams.width = WindowManager.LayoutParams.WRAP_CONTENT
-        runCatching { windowManager.updateViewLayout(rootWrapper, layoutParams) }
-
-        mainHandler.postDelayed(
-          { dismissAnimated(appContext, pill, fallbackToNotification = false) },
-          SAVED_BANNER_MS,
-        )
+      /** Stores the note first, because the editor loads the transaction from the database. */
+      fun openFullEditor() {
+        fun open() {
+          hideKeyboard()
+          val openIntent =
+            Intent(appContext, MainActivity::class.java).apply {
+              flags =
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                  Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                  Intent.FLAG_ACTIVITY_CLEAR_TOP
+              putExtra(QuickNoteNotifier.EXTRA_OPEN_TRANSACTION_ID, transaction.id)
+            }
+          appContext.startActivity(openIntent)
+          removePill(appContext, pill)
+          showNextPending(appContext)
+        }
+        val text = noteInput.text?.toString()?.trim().orEmpty()
+        if (text.isEmpty()) open() else saveNote(text) { open() }
       }
 
       fun expandForInput() {
@@ -459,8 +495,7 @@ object QuickNoteOverlayController {
       collapsedRow.setOnClickListener { expandForInput() }
       noteChip.setOnClickListener { expandForInput() }
       closeBtn.setOnClickListener {
-        val imm = appContext.getSystemService(InputMethodManager::class.java)
-        imm?.hideSoftInputFromWindow(noteInput.windowToken, 0)
+        hideKeyboard()
         dismissAnimated(appContext, pill, fallbackToNotification = false)
       }
       saveBtn.setOnClickListener { saveNoteAndClose() }
@@ -472,21 +507,7 @@ object QuickNoteOverlayController {
           false
         }
       }
-      openFullBtn.setOnClickListener {
-        val imm = appContext.getSystemService(InputMethodManager::class.java)
-        imm?.hideSoftInputFromWindow(noteInput.windowToken, 0)
-        removePill(appContext, pill)
-        val openIntent =
-          Intent(appContext, MainActivity::class.java).apply {
-            flags =
-              Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(QuickNoteNotifier.EXTRA_OPEN_TRANSACTION_ID, transaction.id)
-          }
-        appContext.startActivity(openIntent)
-        showNextPending(appContext)
-      }
+      openFullBtn.setOnClickListener { openFullEditor() }
 
       runCatching {
           windowManager.addView(rootWrapper, layoutParams)
