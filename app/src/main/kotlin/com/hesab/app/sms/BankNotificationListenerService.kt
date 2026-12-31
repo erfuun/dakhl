@@ -64,7 +64,8 @@ class BankNotificationListenerService : NotificationListenerService() {
     if (body.isEmpty()) return
     if (!SmsSenderPrefs.shouldProcessSender(this, title)) return
 
-    val parsed = BankSmsParser.parse(title, body, sbn.postTime) ?: return
+    val origin = SmsSenderPrefs.originOf(this, title)
+    val parsed = BankSmsParser.parse(title, body, sbn.postTime, origin = origin) ?: return
     val app = applicationContext as? HesabApplication ?: return
 
     serviceScope.launch {

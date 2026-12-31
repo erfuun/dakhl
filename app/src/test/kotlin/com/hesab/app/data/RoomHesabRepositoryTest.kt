@@ -265,6 +265,44 @@ class RoomHesabRepositoryTest {
   }
 
   @Test
+  fun syncRemovesRejectedMessagesButKeepsOnesTheUserNoted() = runTest {
+    val dao = InMemoryHesabDao()
+    val repo = RoomHesabRepository(dao)
+    repo.ensureDefaultCategories()
+    val categoryId = dao.getCategoriesByType(TransactionType.EXPENSE).first().id
+    val ts = 1_798_140_000_000L
+    val offer = "32 گیگ اینترنت 174,000 تومان\nخرید تا جمعه"
+    for ((offset, note) in listOf(0L to "پیامک بانکی خودکار", 600_000L to "اینترنت خانه")) {
+      dao.insertTransaction(
+        TransactionEntity(
+          amountRial = 1_740_000L,
+          type = TransactionType.EXPENSE,
+          categoryId = categoryId,
+          note = note,
+          epochDay = 20_000L,
+          createdAtMillis = ts + offset,
+          smsHash = "offer-$offset",
+        )
+      )
+    }
+
+    val result =
+      repo.reconcileSmsTransactions(
+        scannedMessages =
+          listOf(
+            ScannedSmsMessage("Operator", offer, ts),
+            ScannedSmsMessage("Operator", offer, ts + 600_000L),
+          ),
+        sinceMillis = ts - 1L,
+        isSenderAllowed = { true },
+      )
+
+    assertEquals(1, result.removed)
+    assertEquals(0, result.added)
+    assertEquals(listOf("اینترنت خانه"), dao.allTransactions().map { it.note })
+  }
+
+  @Test
   fun loanInstallmentsAutoMatchAndPreventDuplicatesAcrossManualAndSms() = runTest {
     val dao = InMemoryHesabDao()
     val repo = RoomHesabRepository(dao)

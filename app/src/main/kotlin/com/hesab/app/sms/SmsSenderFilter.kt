@@ -41,6 +41,18 @@ object SmsSenderFilter {
     }
   }
 
+  /** Whether the user put this sender on the allowed list. */
+  fun isApproved(
+    sender: String,
+    blockedSenders: Set<String>,
+    allowedSenders: Set<String>,
+  ): Boolean {
+    val normalized = normalizeSender(sender)
+    return normalized.isNotEmpty() &&
+      allowedSenders.any { normalizeSender(it) == normalized } &&
+      blockedSenders.none { normalizeSender(it) == normalized }
+  }
+
   fun shouldProcess(
     sender: String,
     mode: SenderFilterMode,

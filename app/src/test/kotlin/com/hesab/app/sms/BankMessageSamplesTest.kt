@@ -73,6 +73,7 @@ class BankMessageSamplesTest {
       Sample("+989999987641", null, null, "بلو", "بررسی درخواست انتقال", "نیما عزیز، در حال بررسی انتقال مبلغ 40,000,000 ریال از حساب شما هستیم.", "14:20", "1405.10.09"),
       Sample("+989999987641", null, null, "بلو", "با خرید امروز 10 بار شانس برنده شدن داری!", "https://example.com/12345"),
       Sample("Bank Mellat", null, null, "رمز پویا: 48213", "مبلغ: 850,000 ریال", "پذیرنده: فروشگاه نمونه"),
+      Sample("TejaratBank", null, null, "نوع تراکنش: خريد", "مبلغ: 99,000 ريال", "تراکنش ناموفق"),
     )
 
   @Test fun readsTheAmountAndDirectionOfEveryBankLayout() = check(transactions)

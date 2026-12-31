@@ -71,6 +71,7 @@ object SmsInboxScanner {
                 sender = sender,
                 body = body,
                 timestampMillis = timestamp,
+                origin = SmsSenderPrefs.originOf(context, sender),
               )
           }
         }
