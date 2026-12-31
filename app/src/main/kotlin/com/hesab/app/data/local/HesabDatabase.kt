@@ -9,6 +9,7 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.hesab.app.data.model.TransactionType
+import com.hesab.app.sms.BankMessageDoubt
 
 class HesabConverters {
   @TypeConverter
@@ -16,6 +17,15 @@ class HesabConverters {
 
   @TypeConverter
   fun toTransactionType(value: String): TransactionType = TransactionType.valueOf(value)
+
+  @TypeConverter
+  fun fromDoubts(doubts: Set<BankMessageDoubt>): String = doubts.joinToString(",") { it.name }
+
+  @TypeConverter
+  fun toDoubts(value: String): Set<BankMessageDoubt> {
+    val names = value.split(",")
+    return BankMessageDoubt.entries.filter { it.name in names }.toSet()
+  }
 }
 
 @Database(
@@ -25,8 +35,9 @@ class HesabConverters {
       TransactionEntity::class,
       LoanEntity::class,
       LoanInstallmentEntity::class,
+      UncertainMessageEntity::class,
     ],
-  version = 7,
+  version = 8,
   exportSchema = false,
 )
 @TypeConverters(HesabConverters::class)
@@ -151,6 +162,29 @@ abstract class HesabDatabase : RoomDatabase() {
         }
       }
 
+    private val MIGRATION_7_8 =
+      object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS `uncertain_messages` (
+              `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+              `sender` TEXT NOT NULL,
+              `body` TEXT NOT NULL,
+              `receivedAtMillis` INTEGER NOT NULL,
+              `amountRial` INTEGER NOT NULL,
+              `type` TEXT NOT NULL,
+              `doubts` TEXT NOT NULL,
+              `messageKey` TEXT NOT NULL,
+              `status` TEXT NOT NULL,
+              `transactionId` INTEGER
+            )
+            """
+              .trimIndent()
+          )
+        }
+      }
+
     fun getInstance(context: Context): HesabDatabase =
       instance
         ?: synchronized(this) {
@@ -167,6 +201,7 @@ abstract class HesabDatabase : RoomDatabase() {
                 MIGRATION_4_5,
                 MIGRATION_5_6,
                 MIGRATION_6_7,
+                MIGRATION_7_8,
               )
               .build()
               .also { instance = it }

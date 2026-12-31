@@ -66,6 +66,7 @@ import com.hesab.app.HesabApplication
 import com.hesab.app.data.SmsSyncResult
 import com.hesab.app.quicknote.QuickNotePrefs
 import com.hesab.app.sms.AutoTrackPrefs
+import com.hesab.app.sms.BankMessageReading
 import com.hesab.app.sms.BankSmsParser
 import com.hesab.app.sms.MessageOrigin
 import com.hesab.app.sms.SenderFilterMode
@@ -87,6 +88,7 @@ fun AutoTrackSheet(
   onDismiss: () -> Unit,
   onStatusChanged: () -> Unit,
   onOpenUpdate: () -> Unit,
+  onReviewMessages: () -> Unit,
   onMessage: (String) -> Unit,
 ) {
   val context = LocalContext.current
@@ -692,25 +694,34 @@ fun AutoTrackSheet(
 
           Button(
             onClick = {
-              val parsed =
-                BankSmsParser.parse(
+              val text = pastedSms
+              val reading =
+                BankSmsParser.read(
                   sender = "",
-                  body = pastedSms,
+                  body = text,
                   timestampMillis = System.currentTimeMillis(),
                   origin = MessageOrigin.PASTED,
                 )
-              if (parsed == null) {
-                onMessage("تراکنش بانکی معتبری در این متن شناسایی نشد.")
-              } else {
-                scope.launch {
-                  val saved = app.repository.saveParsedSmsTransaction(parsed)
-                  if (saved) {
-                    pastedSms = ""
+              scope.launch {
+                // The message may already be waiting for an answer, with its real time and sender
+                val key = BankSmsParser.messageKey(text)
+                val isWaiting =
+                  app.repository.getPendingUncertainMessages().any { it.messageKey == key }
+                when {
+                  isWaiting ||
+                    (reading is BankMessageReading.Unsure &&
+                      app.repository.addUncertainMessage("", text, reading)) -> {
+                    onDismiss()
+                    onReviewMessages()
+                  }
+                  reading == BankMessageReading.NotTransaction ->
+                    onMessage("تراکنش بانکی معتبری در این متن شناسایی نشد.")
+                  reading is BankMessageReading.Transaction &&
+                    app.repository.saveParsedSmsTransaction(reading.parsed) -> {
                     onMessage("تراکنش با موفقیت تحلیل و ثبت شد.")
                     onDismiss()
-                  } else {
-                    onMessage("این تراکنش قبلاً ثبت شده است.")
                   }
+                  else -> onMessage("این پیام قبلاً ثبت یا بررسی شده است.")
                 }
               }
             },
@@ -831,6 +842,9 @@ internal fun formatSmsSyncSummary(result: SmsSyncResult): String {
     if (result.added > 0) add("${toPersianDigits(result.added.toString())} افزوده")
     if (result.updated > 0) add("${toPersianDigits(result.updated.toString())} بروزرسانی")
     if (result.removed > 0) add("${toPersianDigits(result.removed.toString())} حذف")
+    if (result.uncertain > 0) {
+      add("${toPersianDigits(result.uncertain.toString())} پیام نیازمند تأیید")
+    }
   }
   return "همگام‌سازی انجام شد: ${parts.joinToString("، ")}."
 }

@@ -18,11 +18,12 @@ import com.hesab.app.ui.theme.HesabTheme
 
 class MainActivity : ComponentActivity() {
   private var pendingOpenTransactionId by mutableStateOf<Long?>(null)
+  private var isReviewRequested by mutableStateOf(false)
 
   override fun onCreate(savedInstanceState: Bundle?) {
     installSplashScreen()
     super.onCreate(savedInstanceState)
-    extractOpenTransactionId(intent)
+    readRequests(intent)
 
     enableEdgeToEdge()
     setContent {
@@ -34,6 +35,8 @@ class MainActivity : ComponentActivity() {
           MainNavigation(
             pendingOpenTransactionId = pendingOpenTransactionId,
             onConsumePendingTransactionId = { pendingOpenTransactionId = null },
+            isReviewRequested = isReviewRequested,
+            onConsumeReviewRequest = { isReviewRequested = false },
           )
         }
       }
@@ -43,14 +46,18 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    extractOpenTransactionId(intent)
+    readRequests(intent)
   }
 
-  private fun extractOpenTransactionId(intent: Intent?) {
+  private fun readRequests(intent: Intent?) {
     val txId = intent?.getLongExtra(QuickNoteNotifier.EXTRA_OPEN_TRANSACTION_ID, -1L) ?: -1L
     if (txId > 0L) {
       pendingOpenTransactionId = txId
       intent?.removeExtra(QuickNoteNotifier.EXTRA_OPEN_TRANSACTION_ID)
+    }
+    if (intent?.getBooleanExtra(QuickNoteNotifier.EXTRA_REVIEW_MESSAGES, false) == true) {
+      isReviewRequested = true
+      intent.removeExtra(QuickNoteNotifier.EXTRA_REVIEW_MESSAGES)
     }
   }
 }

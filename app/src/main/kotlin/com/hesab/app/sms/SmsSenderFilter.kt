@@ -58,15 +58,24 @@ object SmsSenderFilter {
     mode: SenderFilterMode,
     blockedSenders: Set<String>,
     allowedSenders: Set<String>,
-  ): Boolean {
+  ): Boolean =
+    accessOf(sender, mode, blockedSenders, allowedSenders) == SenderAccess.ALLOWED
+
+  fun accessOf(
+    sender: String,
+    mode: SenderFilterMode,
+    blockedSenders: Set<String>,
+    allowedSenders: Set<String>,
+  ): SenderAccess {
     val normalized = normalizeSender(sender)
-    if (normalized.isEmpty()) return mode == SenderFilterMode.BLOCKLIST
     val normalizedBlocked = blockedSenders.map { normalizeSender(it) }.toSet()
     val normalizedAllowed = allowedSenders.map { normalizeSender(it) }.toSet()
 
-    return when (mode) {
-      SenderFilterMode.BLOCKLIST -> normalized !in normalizedBlocked
-      SenderFilterMode.ALLOWLIST -> normalized in normalizedAllowed && normalized !in normalizedBlocked
+    return when {
+      normalized.isNotEmpty() && normalized in normalizedBlocked -> SenderAccess.BLOCKED
+      mode == SenderFilterMode.BLOCKLIST -> SenderAccess.ALLOWED
+      normalized.isNotEmpty() && normalized in normalizedAllowed -> SenderAccess.ALLOWED
+      else -> SenderAccess.NOT_LISTED
     }
   }
 }

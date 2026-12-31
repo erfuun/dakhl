@@ -8,15 +8,23 @@ import com.hesab.app.data.local.LoanInstallmentEntity
 import com.hesab.app.data.local.LoanWithInstallments
 import com.hesab.app.data.local.TransactionEntity
 import com.hesab.app.data.local.TransactionWithCategory
+import com.hesab.app.data.local.UncertainMessageEntity
+import com.hesab.app.data.local.UncertainMessageStatus
 import com.hesab.app.data.model.TransactionType
+import com.hesab.app.sms.BankMessageDoubt
+import com.hesab.app.sms.BankMessageReading
 import com.hesab.app.sms.BankSmsParser
 import com.hesab.app.sms.MessageOrigin
 import com.hesab.app.sms.ParsedBankSms
+import com.hesab.app.sms.SenderAccess
+import com.hesab.app.sms.SmsSenderFilter
+import com.hesab.app.sms.withAccess
 import com.hesab.app.util.toPersianDigits
 import kotlin.math.abs
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -24,9 +32,11 @@ data class SmsSyncResult(
   val added: Int = 0,
   val updated: Int = 0,
   val removed: Int = 0,
+  /** New questions for the user about messages that may be transactions. */
+  val uncertain: Int = 0,
 ) {
   val hasChanges: Boolean
-    get() = added > 0 || updated > 0 || removed > 0
+    get() = added > 0 || updated > 0 || removed > 0 || uncertain > 0
 }
 
 data class ScannedSmsMessage(
@@ -34,6 +44,7 @@ data class ScannedSmsMessage(
   val body: String,
   val timestampMillis: Long,
   val origin: MessageOrigin = MessageOrigin.UNVERIFIED,
+  val access: SenderAccess = SenderAccess.ALLOWED,
 )
 
 data class NoteChange(val transactionId: Long, val note: String)
@@ -63,6 +74,28 @@ interface HesabRepository {
   suspend fun saveParsedSmsTransaction(parsed: ParsedBankSms): Boolean
 
   suspend fun saveParsedSmsTransactionAndGetEntity(parsed: ParsedBankSms): TransactionEntity? = null
+
+  fun observeUncertainMessages(): Flow<List<UncertainMessageEntity>> = flowOf(emptyList())
+
+  suspend fun getPendingUncertainMessages(): List<UncertainMessageEntity> = emptyList()
+
+  /** Returns false if there is nothing new to ask, e.g. the same message already came another way. */
+  suspend fun addUncertainMessage(
+    sender: String,
+    body: String,
+    reading: BankMessageReading.Unsure,
+  ): Boolean = false
+
+  /** Records a message the user confirmed. Returns false if that transaction already exists. */
+  suspend fun recordUncertainMessage(id: Long, amountRial: Long, type: TransactionType): Boolean =
+    false
+
+  /** Records waiting messages that are clear now that the user trusts their senders. */
+  suspend fun recordUncertainMessagesFrom(senders: Set<String>): Int = 0
+
+  suspend fun rejectUncertainMessage(id: Long) {}
+
+  suspend fun rejectUncertainMessagesFrom(senders: Set<String>) {}
 
   suspend fun getTransactionWithCategory(transactionId: Long): TransactionWithCategory? = null
 
@@ -146,46 +179,48 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
   override suspend fun saveParsedSmsTransactionAndGetEntity(
     parsed: ParsedBankSms
   ): TransactionEntity? =
-    smsImportMutex.withLock {
-      ensureDefaultCategories()
-      if (dao.countBySmsHash(parsed.smsHash) > 0) return@withLock null
-      if (
-        dao.countSimilarTransactions(
-          amountRial = parsed.amountRial,
-          type = parsed.type,
-          timestampMillis = parsed.timestampMillis,
-          windowMillis = DUPLICATE_WINDOW_MILLIS,
-        ) > 0
-      ) {
-        return@withLock null
-      }
-      if (tryMergeSmsIntoPaidLoanTransaction(parsed)) {
-        return@withLock null
-      }
-      val categories = dao.getCategoriesByType(parsed.type)
-      val matched =
-        categories.firstOrNull { it.name == parsed.suggestedCategoryName }
-          ?: categories.firstOrNull()
-          ?: return@withLock null
-      val entity =
-        TransactionEntity(
-          amountRial = parsed.amountRial,
-          type = parsed.type,
-          categoryId = matched.id,
-          note = parsed.note,
-          epochDay = parsed.epochDay,
-          createdAtMillis = parsed.timestampMillis,
-          smsHash = parsed.smsHash,
-          bankName = parsed.bankName,
-          smsSender = parsed.sender,
-        )
-      val insertedId = dao.insertTransaction(entity)
-      val saved = entity.copy(id = insertedId)
-      if (parsed.type == TransactionType.EXPENSE) {
-        autoLinkTransactionToMatchingInstallment(saved)
-      }
-      saved
+    smsImportMutex.withLock { insertParsedSms(parsed).also { closeQuestionsAbout(parsed) } }
+
+  private suspend fun insertParsedSms(parsed: ParsedBankSms): TransactionEntity? {
+    ensureDefaultCategories()
+    if (dao.countBySmsHash(parsed.smsHash) > 0) return null
+    if (
+      dao.countSimilarTransactions(
+        amountRial = parsed.amountRial,
+        type = parsed.type,
+        timestampMillis = parsed.timestampMillis,
+        windowMillis = DUPLICATE_WINDOW_MILLIS,
+      ) > 0
+    ) {
+      return null
     }
+    if (tryMergeSmsIntoPaidLoanTransaction(parsed)) {
+      return null
+    }
+    val categories = dao.getCategoriesByType(parsed.type)
+    val matched =
+      categories.firstOrNull { it.name == parsed.suggestedCategoryName }
+        ?: categories.firstOrNull()
+        ?: return null
+    val entity =
+      TransactionEntity(
+        amountRial = parsed.amountRial,
+        type = parsed.type,
+        categoryId = matched.id,
+        note = parsed.note,
+        epochDay = parsed.epochDay,
+        createdAtMillis = parsed.timestampMillis,
+        smsHash = parsed.smsHash,
+        bankName = parsed.bankName,
+        smsSender = parsed.sender,
+      )
+    val insertedId = dao.insertTransaction(entity)
+    val saved = entity.copy(id = insertedId)
+    if (parsed.type == TransactionType.EXPENSE) {
+      autoLinkTransactionToMatchingInstallment(saved)
+    }
+    return saved
+  }
 
   override suspend fun getTransactionWithCategory(transactionId: Long): TransactionWithCategory? =
     dao.getTransactionWithCategoryById(transactionId)
@@ -212,30 +247,52 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
       ensureDefaultCategories()
 
       val existingAuto = dao.getAutoTrackedTransactions()
+      val answers = dao.getUncertainMessages().toMutableList()
+      // The user confirmed these, whatever the parser and the sender lists say
+      val confirmedIds = answers.mapNotNull { it.transactionId }.toSet()
       val matchedIds = mutableSetOf<Long>()
       val toDeleteIds = mutableSetOf<Long>()
 
       // 1. Remove auto-tracked transactions whose stored sender is no longer allowed
       for (tx in existingAuto) {
         val storedSender = tx.smsSender
-        if (storedSender != null && !isSenderAllowed(storedSender)) {
+        if (storedSender != null && !isSenderAllowed(storedSender) && tx.id !in confirmedIds) {
           toDeleteIds += tx.id
         }
       }
 
-      // 2. Classify scanned inbox SMS messages into valid, disallowed-but-parseable, and rejected
+      // 2. Classify scanned inbox SMS messages into valid, unsure, disallowed-but-parseable, and rejected
+      val unsure = mutableListOf<Pair<ScannedSmsMessage, BankMessageReading.Unsure>>()
+      val answeredNow = mutableListOf<UncertainMessageEntity>()
+      val alreadyAsked = mutableSetOf<ScannedSmsMessage>()
       val validParsed = mutableListOf<ParsedBankSms>()
       val disallowedParsed = mutableListOf<ParsedBankSms>()
       val rejectedTimestamps = mutableListOf<Long>()
 
       for (msg in scannedMessages) {
         val allowed = isSenderAllowed(msg.sender)
-        val parsed = BankSmsParser.parse(msg.sender, msg.body, msg.timestampMillis, origin = msg.origin)
+        val rawReading =
+          BankSmsParser.read(msg.sender, msg.body, msg.timestampMillis, origin = msg.origin)
+        val reading =
+          if (msg.access == SenderAccess.NOT_LISTED) rawReading.withAccess(SenderAccess.NOT_LISTED)
+          else rawReading
+        val answer =
+          if (reading == BankMessageReading.NotTransaction) null else takeAnswer(answers, msg)
         when {
-          allowed && parsed != null -> validParsed += parsed
-          !allowed && parsed != null -> {
-            disallowedParsed += parsed
+          answer?.isAnsweredByUser == true -> Unit
+          reading is BankMessageReading.Transaction && allowed -> {
+            validParsed += reading.parsed
+            if (answer?.status == UncertainMessageStatus.PENDING) answeredNow += answer
+          }
+          reading is BankMessageReading.Transaction -> {
+            disallowedParsed += reading.parsed
             rejectedTimestamps += msg.timestampMillis
+          }
+          reading is BankMessageReading.Unsure &&
+            (allowed || msg.access == SenderAccess.NOT_LISTED) -> {
+            unsure += msg to reading
+            if (answer != null) alreadyAsked += msg
+            if (!allowed) rejectedTimestamps += msg.timestampMillis
           }
           else -> rejectedTimestamps += msg.timestampMillis
         }
@@ -248,19 +305,23 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
         existingAuto.filter { it.id !in toDeleteIds }.mapNotNull { it.smsHash }.toMutableSet()
       var updatedCount = 0
 
-      for (parsed in validParsed) {
+      fun findRecorded(parsed: ParsedBankSms): TransactionEntity? {
         val candidates = existingAuto.filter { it.id !in matchedIds && it.id !in toDeleteIds }
-        val match =
-          candidates.firstOrNull { it.smsHash == parsed.smsHash }
-            ?: candidates.firstOrNull { it.createdAtMillis == parsed.timestampMillis }
-            ?: candidates.firstOrNull {
-              it.amountRial == parsed.amountRial &&
-                it.type == parsed.type &&
-                abs(it.createdAtMillis - parsed.timestampMillis) <= DUPLICATE_WINDOW_MILLIS
-            }
+        return candidates.firstOrNull { it.smsHash == parsed.smsHash }
+          ?: candidates.firstOrNull { it.createdAtMillis == parsed.timestampMillis }
+          ?: candidates.firstOrNull {
+            it.amountRial == parsed.amountRial &&
+              it.type == parsed.type &&
+              abs(it.createdAtMillis - parsed.timestampMillis) <= DUPLICATE_WINDOW_MILLIS
+          }
+      }
+
+      for (parsed in validParsed) {
+        val match = findRecorded(parsed)
 
         if (match != null) {
           matchedIds += match.id
+          if (match.id in confirmedIds) continue
           val newCategoryId =
             if (match.type != parsed.type) {
               resolveCategoryId(parsed) ?: match.categoryId
@@ -321,10 +382,21 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
         }
       }
 
+      // Keep earlier transactions from messages that are only doubtful, and ask about the others
+      val questions = mutableListOf<UncertainMessageEntity>()
+      for ((msg, reading) in unsure) {
+        val match = findRecorded(reading.parsed)
+        if (match != null) {
+          matchedIds += match.id
+        } else if (msg !in alreadyAsked) {
+          questions += questionAbout(msg.sender, msg.body, reading)
+        }
+      }
+
       // 4. Remove unmatched auto-tracked transactions in the scanned window that correspond to
       //    now-disallowed senders or newly-rejected messages (e.g. previously imported OTPs)
       for (tx in existingAuto) {
-        if (tx.id in matchedIds || tx.id in toDeleteIds) continue
+        if (tx.id in matchedIds || tx.id in toDeleteIds || tx.id in confirmedIds) continue
         if (sinceMillis != null && tx.createdAtMillis < sinceMillis) continue
 
         val matchesDisallowed =
@@ -389,12 +461,188 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
         addedCount++
       }
 
+      for (question in answeredNow) {
+        dao.updateUncertainMessage(
+          question.copy(body = "", status = UncertainMessageStatus.RECORDED)
+        )
+      }
+      for (question in questions) dao.insertUncertainMessage(question)
+
       SmsSyncResult(
         added = addedCount,
         updated = updatedCount,
         removed = toDeleteIds.size,
+        uncertain = questions.size,
       )
     }
+
+  /**
+   * Finds what is stored about a scanned message and removes it from [answers], so that two messages
+   * with the same text aren't taken for one. The inbox shows when a message was delivered, which can be
+   * hours after it was sent.
+   */
+  private fun takeAnswer(
+    answers: MutableList<UncertainMessageEntity>,
+    message: ScannedSmsMessage,
+  ): UncertainMessageEntity? {
+    if (answers.isEmpty()) return null
+    val key = BankSmsParser.messageKey(message.body)
+    fun distance(answer: UncertainMessageEntity) =
+      abs(answer.receivedAtMillis - message.timestampMillis)
+    return answers
+      .filter { it.messageKey == key && distance(it) <= DELIVERY_DELAY_MILLIS }
+      .minByOrNull { distance(it) }
+      ?.also { answers -= it }
+  }
+
+  override fun observeUncertainMessages(): Flow<List<UncertainMessageEntity>> =
+    dao.observePendingUncertainMessages()
+
+  override suspend fun getPendingUncertainMessages(): List<UncertainMessageEntity> =
+    dao.getUncertainMessages().filter { it.status == UncertainMessageStatus.PENDING }
+
+  override suspend fun addUncertainMessage(
+    sender: String,
+    body: String,
+    reading: BankMessageReading.Unsure,
+  ): Boolean =
+    smsImportMutex.withLock {
+      val question = questionAbout(sender, body, reading)
+      val alreadyAsked =
+        dao.getUncertainMessages().any {
+          it.messageKey == question.messageKey &&
+            abs(it.receivedAtMillis - question.receivedAtMillis) <= DUPLICATE_WINDOW_MILLIS
+        }
+      if (alreadyAsked) return@withLock false
+      // A guessed amount or type says nothing about whether the transaction is already recorded
+      val isGuess =
+        BankMessageDoubt.AMOUNT in reading.doubts || BankMessageDoubt.TYPE in reading.doubts
+      if (
+        !isGuess &&
+          dao.countSimilarTransactions(
+            amountRial = question.amountRial,
+            type = question.type,
+            timestampMillis = question.receivedAtMillis,
+            windowMillis = DUPLICATE_WINDOW_MILLIS,
+          ) > 0
+      ) {
+        return@withLock false
+      }
+      dao.insertUncertainMessage(question)
+      true
+    }
+
+  override suspend fun recordUncertainMessage(
+    id: Long,
+    amountRial: Long,
+    type: TransactionType,
+  ): Boolean =
+    smsImportMutex.withLock {
+      val message = getPendingUncertainMessages().firstOrNull { it.id == id } ?: return@withLock false
+      val parsed =
+        BankSmsParser.describe(
+          sender = message.sender,
+          body = message.body,
+          timestampMillis = message.receivedAtMillis,
+          amountRial = amountRial,
+          type = type,
+        )
+      recordAnswer(message, parsed)
+    }
+
+  override suspend fun recordUncertainMessagesFrom(senders: Set<String>): Int =
+    smsImportMutex.withLock {
+      pendingFrom(senders).count { message ->
+        val reading =
+          BankSmsParser.read(
+            sender = message.sender,
+            body = message.body,
+            timestampMillis = message.receivedAtMillis,
+            origin = MessageOrigin.APPROVED_SENDER,
+          )
+        when (reading) {
+          is BankMessageReading.Transaction -> recordAnswer(message, reading.parsed)
+          is BankMessageReading.Unsure -> {
+            dao.updateUncertainMessage(message.copy(doubts = reading.doubts))
+            false
+          }
+          BankMessageReading.NotTransaction -> false
+        }
+      }
+    }
+
+  override suspend fun rejectUncertainMessage(id: Long) =
+    smsImportMutex.withLock {
+      getPendingUncertainMessages().filter { it.id == id }.forEach { reject(it) }
+    }
+
+  override suspend fun rejectUncertainMessagesFrom(senders: Set<String>) =
+    smsImportMutex.withLock { pendingFrom(senders).forEach { reject(it) } }
+
+  private suspend fun pendingFrom(senders: Set<String>): List<UncertainMessageEntity> {
+    val normalized = senders.map { SmsSenderFilter.normalizeSender(it) }.filter { it.isNotEmpty() }
+    return getPendingUncertainMessages().filter {
+      SmsSenderFilter.normalizeSender(it.sender) in normalized
+    }
+  }
+
+  private suspend fun recordAnswer(
+    message: UncertainMessageEntity,
+    parsed: ParsedBankSms,
+  ): Boolean {
+    val saved = insertParsedSms(parsed)
+    dao.updateUncertainMessage(
+      message.copy(
+        body = "",
+        amountRial = parsed.amountRial,
+        type = parsed.type,
+        status = UncertainMessageStatus.RECORDED,
+        transactionId = saved?.id,
+      )
+    )
+    return saved != null
+  }
+
+  private suspend fun reject(message: UncertainMessageEntity) =
+    dao.updateUncertainMessage(
+      message.copy(body = "", status = UncertainMessageStatus.REJECTED)
+    )
+
+  /** The notification of a message can be doubtful when its SMS isn't, e.g. if it shows a contact name. */
+  private suspend fun closeQuestionsAbout(parsed: ParsedBankSms) {
+    getPendingUncertainMessages()
+      .filter {
+        abs(it.receivedAtMillis - parsed.timestampMillis) <= DUPLICATE_WINDOW_MILLIS &&
+          (it.messageKey == parsed.messageKey || isTruncatedNotificationMatch(it, parsed))
+      }
+      .forEach {
+        dao.updateUncertainMessage(it.copy(body = "", status = UncertainMessageStatus.RECORDED))
+      }
+  }
+
+  private fun isTruncatedNotificationMatch(
+    message: UncertainMessageEntity,
+    parsed: ParsedBankSms,
+  ): Boolean {
+    val trimmed = message.body.trimEnd()
+    if (!trimmed.endsWith("…") && !trimmed.endsWith("...")) return false
+    return BankMessageDoubt.TYPE in message.doubts || message.type == parsed.type
+  }
+
+  private fun questionAbout(
+    sender: String,
+    body: String,
+    reading: BankMessageReading.Unsure,
+  ): UncertainMessageEntity =
+    UncertainMessageEntity(
+      sender = sender,
+      body = body,
+      receivedAtMillis = reading.parsed.timestampMillis,
+      amountRial = reading.parsed.amountRial,
+      type = reading.parsed.type,
+      doubts = reading.doubts,
+      messageKey = BankSmsParser.messageKey(body),
+    )
 
   private suspend fun resolveCategoryId(parsed: ParsedBankSms): Long? {
     val categories = dao.getCategoriesByType(parsed.type)
@@ -718,6 +966,7 @@ class RoomHesabRepository(private val dao: HesabDao) : HesabRepository {
   companion object {
     private const val DUPLICATE_WINDOW_MILLIS = 5 * 60_000L
     private const val REJECTED_TIMESTAMP_WINDOW_MILLIS = 15_000L
+    private const val DELIVERY_DELAY_MILLIS = 24 * 60 * 60_000L
     private const val MANUAL_LOAN_NOTE_PREFIX = "قسط "
   }
 }

@@ -25,6 +25,18 @@ object SmsInboxScanner {
     context: Context,
     repository: HesabRepository,
     daysBack: Int = 30,
+  ): SmsSyncResult {
+    // The user may have changed the sender lists since these questions were asked
+    repository.rejectUncertainMessagesFrom(SmsSenderPrefs.getBlockedSenders(context))
+    val recorded = repository.recordUncertainMessagesFrom(SmsSenderPrefs.getAllowedSenders(context))
+    val result = reconcileInbox(context, repository, daysBack)
+    return result.copy(added = result.added + recorded)
+  }
+
+  private suspend fun reconcileInbox(
+    context: Context,
+    repository: HesabRepository,
+    daysBack: Int,
   ): SmsSyncResult =
     withContext(Dispatchers.IO) {
       val isSenderAllowed: (String) -> Boolean = { sender ->
@@ -72,6 +84,7 @@ object SmsInboxScanner {
                 body = body,
                 timestampMillis = timestamp,
                 origin = SmsSenderPrefs.originOf(context, sender),
+                access = SmsSenderPrefs.accessOf(context, sender),
               )
           }
         }

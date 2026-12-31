@@ -8,6 +8,8 @@ import com.hesab.app.data.local.LoanInstallmentEntity
 import com.hesab.app.data.local.LoanWithInstallments
 import com.hesab.app.data.local.TransactionEntity
 import com.hesab.app.data.local.TransactionWithCategory
+import com.hesab.app.data.local.UncertainMessageEntity
+import com.hesab.app.data.local.UncertainMessageStatus
 import com.hesab.app.data.model.TransactionType
 import com.hesab.app.sms.ParsedBankSms
 import com.hesab.app.util.JalaliCalendar
@@ -410,6 +412,25 @@ internal class InMemoryHesabDao : HesabDao {
   private var nextTxId = 1L
   private var nextLoanId = 1L
   private var nextInstallmentId = 1L
+
+  val uncertainMessages = MutableStateFlow<List<UncertainMessageEntity>>(emptyList())
+
+  override fun observePendingUncertainMessages(): Flow<List<UncertainMessageEntity>> =
+    uncertainMessages.map { list -> list.filter { it.status == UncertainMessageStatus.PENDING } }
+
+  override suspend fun getUncertainMessages(): List<UncertainMessageEntity> =
+    uncertainMessages.value
+
+  override suspend fun insertUncertainMessage(message: UncertainMessageEntity): Long {
+    val id = uncertainMessages.value.size + 1L
+    uncertainMessages.value += message.copy(id = id)
+    return id
+  }
+
+  override suspend fun updateUncertainMessage(message: UncertainMessageEntity) {
+    uncertainMessages.value =
+      uncertainMessages.value.map { if (it.id == message.id) message else it }
+  }
 
   fun clearTransactions() {
     transactions.value = emptyList()

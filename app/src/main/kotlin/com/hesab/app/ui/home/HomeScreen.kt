@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.QuestionMark
 import androidx.compose.material.icons.rounded.Sms
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.Icon
@@ -78,6 +79,8 @@ import kotlin.math.roundToInt
 @Composable
 fun HomeScreen(
   uiState: HesabUiState,
+  uncertainMessageCount: Int,
+  onReviewMessages: () -> Unit,
   onOpenTransaction: (TransactionWithCategory) -> Unit,
   onPreviousMonth: () -> Unit,
   onNextMonth: () -> Unit,
@@ -187,6 +190,10 @@ fun HomeScreen(
               }
             }
           }
+        }
+
+        if (uncertainMessageCount > 0) {
+          item { UncertainMessagesCard(count = uncertainMessageCount, onClick = onReviewMessages) }
         }
 
         item {
@@ -327,6 +334,7 @@ fun HomeScreen(
         isAutoTrackActive = AutoTrackPrefs.isAnyAutoTrackActive(context)
       },
       onOpenUpdate = { showUpdateSheet = true },
+      onReviewMessages = onReviewMessages,
       onMessage = onShowMessage,
     )
   }
@@ -337,6 +345,55 @@ fun HomeScreen(
       onDismiss = { showUpdateSheet = false },
       onMessage = onShowMessage,
     )
+  }
+}
+
+@Composable
+private fun UncertainMessagesCard(count: Int, onClick: () -> Unit) {
+  val colors = AppleTheme.colors
+  AppleGroupedCard(cornerRadius = 14.dp) {
+    Row(
+      modifier =
+        Modifier.fillMaxWidth()
+          .clickable(onClick = onClick)
+          .padding(horizontal = 14.dp, vertical = 12.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Box(
+        modifier =
+          Modifier.size(34.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(colors.systemOrange.copy(alpha = 0.14f)),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.QuestionMark,
+          contentDescription = null,
+          tint = colors.systemOrange,
+          modifier = Modifier.size(18.dp),
+        )
+      }
+      Spacer(modifier = Modifier.width(10.dp))
+      Column(modifier = Modifier.weight(1f)) {
+        Text(
+          text = "${toPersianDigits(count.toString())} پیام نیاز به تأیید شما دارد",
+          style = MaterialTheme.typography.bodyMedium,
+          fontWeight = FontWeight.SemiBold,
+          color = colors.label,
+        )
+        Text(
+          text = "شاید تراکنش بانکی باشند و هنوز ثبت نشده‌اند",
+          style = MaterialTheme.typography.bodySmall,
+          color = colors.secondaryLabel,
+        )
+      }
+      Text(
+        text = "بررسی",
+        style = MaterialTheme.typography.labelMedium,
+        color = colors.systemBlue,
+        fontWeight = FontWeight.SemiBold,
+      )
+    }
   }
 }
 
